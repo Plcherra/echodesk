@@ -1,0 +1,136 @@
+import { FormEvent, useEffect, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { Banner, ErrorText } from "../components/ui";
+import { useData } from "../lib/data";
+import type { OnboardingStatus } from "../lib/types";
+
+export function OnboardingPage() {
+  const data = useData();
+  const [params] = useSearchParams();
+  const prefix = data.demo ? "/demo" : "";
+  const [status, setStatus] = useState<OnboardingStatus | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [name, setName] = useState(data.profile?.businessName ?? "");
+  const [address, setAddress] = useState(data.profile?.businessAddress ?? "");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    data
+      .onboarding()
+      .then((next) => {
+        if (active) setStatus(next);
+      })
+      .catch((err: unknown) => {
+        if (active) setError(err instanceof Error ? err.message : "Could not load setup.");
+      });
+    return () => {
+      active = false;
+    };
+  }, [data]);
+
+  async function saveBusiness(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await data.saveBusiness(name.trim(), address.trim());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save the business.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function connectCalendar() {
+    setBusy(true);
+    setError(null);
+    try {
+      window.location.assign(await data.calendarConnectUrl());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not start calendar connection.");
+      setBusy(false);
+    }
+  }
+
+  async function finish() {
+    setBusy(true);
+    setError(null);
+    try {
+      await data.completeOnboarding();
+      window.location.assign(`${prefix}/dashboard`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Setup is not complete yet.");
+      setBusy(false);
+    }
+  }
+
+  const steps = [
+    ["Business profile", Boolean(name.trim())],
+    ["Google Calendar", Boolean(status?.hasCalendar)],
+    ["Plan", Boolean(status?.hasActiveSubscription)],
+    ["Receptionist", Boolean(status?.hasReceptionist)],
+    ["Phone number", Boolean(status?.hasBusinessPhoneNumber)],
+  ] as const;
+
+  return (
+    <div className="stack">
+      <header className="page-head">
+        <div>
+          <h1>Set up EchoDesk</h1>
+          <p className="lede">
+            Connect a calendar, choose a plan, and create the receptionist that answers your line.
+          </p>
+        </div>
+      </header>
+      <ErrorText>{error}</ErrorText>
+      {params.get("calendar") === "connected" ? (
+        <Banner tone="ok">Google Calendar connected.</Banner>
+      ) : null}
+      <ol className="card stack">
+        {steps.map(([label, done]) => (
+          <li key={label} className="spread">
+            <span>{label}</span>
+            <span className={done ? "chip" : "chip muted"}>{done ? "Done" : "Needed"}</span>
+          </li>
+        ))}
+      </ol>
+      <form className="card stack" onSubmit={saveBusiness}>
+        <h2>Business</h2>
+        <label className="field">
+          <span>Name</span>
+          <input value={name} onChange={(event) => setName(event.target.value)} />
+        </label>
+        <label className="field">
+          <span>Address</span>
+          <input value={address} onChange={(event) => setAddress(event.target.value)} />
+        </label>
+        <button className="btn secondary" type="submit" disabled={busy}>
+          Save business
+        </button>
+      </form>
+      <section className="card stack">
+        <h2>Next</h2>
+        {!status?.hasCalendar ? (
+          <button className="btn" type="button" onClick={connectCalendar} disabled={busy}>
+            Connect Google Calendar
+          </button>
+        ) : null}
+        {!status?.hasActiveSubscription ? (
+          <Link className="btn" to={`${prefix}/plans`}>
+            Choose a plan
+          </Link>
+        ) : null}
+        {!status?.hasReceptionist ? (
+          <Link className="btn" to={`${prefix}/receptionists/new`}>
+            Create receptionist
+          </Link>
+        ) : null}
+        {status?.phoneNumber ? <Banner tone="ok">Your line is {status.phoneNumber}.</Banner> : null}
+        <button className="btn secondary" type="button" onClick={finish} disabled={busy}>
+          Finish setup
+        </button>
+      </section>
+    </div>
+  );
+}

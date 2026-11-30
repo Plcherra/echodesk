@@ -1,0 +1,109 @@
+export type Profile = {
+  id: string;
+  email: string;
+  businessName: string;
+  businessAddress: string;
+  subscriptionStatus: string;
+  billingPlan: string | null;
+  planId: string | null;
+  billingSource: string;
+  includedMinutes: number | null;
+  onboardingCompletedAt: string | null;
+  calendarId: string | null;
+};
+
+export type Receptionist = {
+  id: string;
+  name: string;
+  phoneNumber: string | null;
+  status: string;
+  calendarId: string | null;
+  mode: string;
+  greeting: string;
+  systemPrompt: string;
+  extraInstructions: string;
+  voicePresetKey: string;
+  assistantIdentity: string;
+  bookableHours: WeeklyHours;
+};
+
+export type DayHours = { open: boolean; start: string; end: string };
+export type WeeklyHours = Record<string, DayHours>;
+
+export type CallSummary = {
+  id: string;
+  receptionistId: string;
+  fromNumber: string;
+  toNumber: string;
+  status: string;
+  startedAt: string | null;
+  durationSeconds: number;
+  outcome: string | null;
+  recordingStatus: string | null;
+};
+
+export type CallDetail = CallSummary & {
+  transcript: string;
+  recordingUrl: string | null;
+};
+
+export type DashboardData = {
+  totalCalls: number;
+  totalMinutes: number;
+  usageMinutes: number;
+  recentCalls: CallSummary[];
+  receptionists: Receptionist[];
+};
+
+export type OnboardingStatus = {
+  hasActiveSubscription: boolean;
+  hasCalendar: boolean;
+  hasReceptionist: boolean;
+  hasBusinessPhoneNumber: boolean;
+  phoneNumber: string | null;
+  currentStep: string;
+  receptionistId: string | null;
+  onboardingCompletedAt: string | null;
+};
+
+export type CalendarOption = { id: string; summary: string; primary: boolean };
+
+export type CreateReceptionistInput = {
+  name: string;
+  calendarId: string;
+  voicePresetKey: string;
+  greeting: string;
+  extraInstructions: string;
+  assistantIdentity: string;
+  mode: string;
+  bookableHours: WeeklyHours;
+  consent: boolean;
+  areaCode: string;
+};
+
+export const WEEKDAYS = [
+  ["mon", "Monday"],
+  ["tue", "Tuesday"],
+  ["wed", "Wednesday"],
+  ["thu", "Thursday"],
+  ["fri", "Friday"],
+  ["sat", "Saturday"],
+  ["sun", "Sunday"],
+] as const;
+
+export function defaultHours(): WeeklyHours {
+  const hours: WeeklyHours = {};
+  for (const [key] of WEEKDAYS) {
+    const weekday = key !== "sat" && key !== "sun";
+    hours[key] = { open: weekday, start: "09:00", end: "17:00" };
+  }
+  return hours;
+}
+
+export const VOICE_PRESETS = [
+  { key: "friendly_warm", label: "Friendly & Warm" },
+  { key: "professional_calm", label: "Professional & Calm" },
+  { key: "premium_concierge", label: "Premium Concierge" },
+  { key: "energetic_upbeat", label: "Energetic & Upbeat" },
+  { key: "confident_clear", label: "Confident & Clear" },
+] as const;
