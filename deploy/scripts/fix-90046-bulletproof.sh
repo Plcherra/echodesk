@@ -90,7 +90,7 @@ if [ -f "$NGINX_CONF" ]; then
     echo "  Syncing nginx from template..."
     LANDING="$ROOT/landing/dist"
     [ ! -d "$LANDING" ] && LANDING="/var/www/html"
-    sed "s|{{LANDING_ROOT}}|$LANDING|g" deploy/nginx/callbot.conf.template | sudo tee /etc/nginx/sites-available/callbot > /dev/null
+    sed -e "s|{{LANDING_ROOT}}|$LANDING|g" -e "s|{{WEB_ROOT}}|/var/www/echodesk-web|g" deploy/nginx/callbot.conf.template | sudo tee /etc/nginx/sites-available/callbot > /dev/null
     sudo ln -sf /etc/nginx/sites-available/callbot /etc/nginx/sites-enabled/ 2>/dev/null || true
     if sudo nginx -t 2>/dev/null; then
       sudo systemctl reload nginx
@@ -108,7 +108,7 @@ else
   echo "  Syncing nginx (no existing callbot config)..."
   LANDING="$ROOT/landing/dist"
   [ ! -d "$LANDING" ] && LANDING="/var/www/html"
-  sed "s|{{LANDING_ROOT}}|$LANDING|g" deploy/nginx/callbot.conf.template | sudo tee /etc/nginx/sites-available/callbot > /dev/null
+  sed -e "s|{{LANDING_ROOT}}|$LANDING|g" -e "s|{{WEB_ROOT}}|/var/www/echodesk-web|g" deploy/nginx/callbot.conf.template | sudo tee /etc/nginx/sites-available/callbot > /dev/null
   sudo ln -sf /etc/nginx/sites-available/callbot /etc/nginx/sites-enabled/ 2>/dev/null || true
   if sudo nginx -t 2>/dev/null; then
     sudo systemctl reload nginx

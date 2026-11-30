@@ -7,6 +7,7 @@ The preferred production shape is:
 - **systemd** runs the Python/FastAPI backend on `127.0.0.1:8000`
 - **nginx** terminates HTTPS and proxies `/api/*` plus voice WebSocket routes to the backend
 - **nginx** serves the static landing page from `/var/www/echodesk-landing`
+- **nginx** serves the Vite web app from `/var/www/echodesk-web` on `/login`, `/signup`, `/reset-password`, `/onboarding`, `/dashboard`, `/plans`, `/settings`, `/receptionists`, `/calls`, and `/assets/`
 - **Cloudflare DNS** points `echodesk.us`, `www.echodesk.us`, and `stream.echodesk.us` to the VPS
 
 PM2 support remains in `ecosystem.config.cjs` for legacy deployments, but systemd is simpler and more native for this Python backend.
@@ -28,6 +29,7 @@ deploy/
 │   ├── deploy.sh                  # Manual backend + services deploy
 │   ├── deploy-systemd.sh          # Preferred systemd deploy for production
 │   ├── deploy-landing.sh          # Static marketing landing → nginx docroot
+│   ├── deploy-web.sh              # Vite web app → /var/www/echodesk-web
 │   ├── renew-cert.sh              # SSL cert renewal
 │   ├── diagnose-call-flow.sh      # Voice path checks on VPS
 │   └── ...
@@ -80,6 +82,14 @@ ufw --force enable
 systemctl enable --now fail2ban
 systemctl enable --now nginx
 dpkg-reconfigure -plow unattended-upgrades
+```
+
+The Vite app needs Node.js 18.x, 20.x, or 22+ (`node -v`). Ubuntu 24.04’s `nodejs` package is 18.x and is enough. If that package is missing or older, install Node.js 22 before the first web deploy:
+
+```bash
+curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+sudo apt-get install -y nodejs
+node -v && npm -v
 ```
 
 Recommended SSH hardening after confirming key login works:
@@ -231,12 +241,17 @@ systemctl status echodesk-backend --no-pager
 
 ## Quick Deploy
 
-Preferred systemd deploy:
+Preferred systemd deploy. From the app directory on the VPS this builds the Vite web app (`DEPLOY_WEB` defaults to 1), restarts the backend, syncs nginx, and runs `nginx -t`:
 
 ```bash
-# From project root on VPS
+cd /opt/echodesk/app
+git fetch origin
+git pull origin main
 bash deploy/scripts/deploy-systemd.sh
+sudo nginx -t
 ```
+
+Skip only the web build with `SKIP_WEB=1 bash deploy/scripts/deploy-systemd.sh`.
 
 Legacy PM2 deploy:
 
@@ -323,6 +338,67 @@ If users still see stale behavior after an origin fix, purge Cloudflare cache on
 
 - **`sudo ./deploy/scripts/deploy-landing.sh` → command not found**  
   `sudo` may reset `PATH` or the current directory; the shebang can’t find `bash`. Run without `sudo`: `bash deploy/scripts/deploy-landing.sh` (the script uses `sudo` only for the commands that need it: mkdir, rsync, chown, chmod).
+
+## Web app deploy (echodesk.us)
+
+The Vite app in `web/` is a static build. nginx keeps `/` on the marketing site and proxies `/api/` to FastAPI. These prefixes are served from `/var/www/echodesk-web` with `try_files /index.html =404`:
+
+`/login`, `/signup`, `/reset-password`, `/onboarding`, `/dashboard`, `/plans`, `/settings`, `/receptionists`, `/calls`
+
+Those prefixes also cover `/receptionists/new`, `/receptionists/:id`, and `/calls/:receptionistId/:callId`. `/demo` is not routed. `/assets/` is the Vite hashed output, rooted at `/var/www/echodesk-web`, so it does not serve landing files (those use `/_astro/` under `/var/www/echodesk-landing`).
+
+`/`, `/api/`, `/privacy`, `/terms`, `/opt-in`, `/auth/callback`, and the voice WebSocket locations are unchanged.
+
+### Node.js
+
+Vite 6.4 (`web/package-lock.json`) needs **Node.js 18.x, 20.x, or 22+**. Node 19 and 21 are not supported. CI uses Node.js 22. Ubuntu 24.04’s `apt install nodejs` (18.x) is new enough. If `node` or `npm` is missing, or `node -v` is older than 18:
+
+```bash
+curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+sudo apt-get install -y nodejs
+node -v
+npm -v
+```
+
+### What the build reads
+
+`deploy/scripts/deploy-web.sh` reads `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` from `/opt/echodesk/app/.env` and exports them as `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`. `VITE_API_BASE_URL` is empty so the app calls same-origin `/api`. It does not print those values. Then it runs `cd web && npm ci --include=dev && npm run build` and rsyncs `web/dist/` to `/var/www/echodesk-web` as `www-data` with directory mode 755 and file mode 644.
+
+### Redeploy on the VPS
+
+As the `echodesk` user:
+
+```bash
+cd /opt/echodesk/app
+git fetch origin
+git pull origin main
+node -v
+npm -v
+bash deploy/scripts/deploy-systemd.sh
+sudo nginx -t
+```
+
+`deploy-systemd.sh` builds the web app by default, then `sync-nginx-config.sh` replaces `{{WEB_ROOT}}` with `/var/www/echodesk-web`, runs `sudo nginx -t`, and reloads nginx. The extra `sudo nginx -t` above is the explicit check after that reload.
+
+Web build only, then the same nginx test and reload:
+
+```bash
+cd /opt/echodesk/app
+bash deploy/scripts/deploy-web.sh
+bash deploy/scripts/sync-nginx-config.sh
+sudo nginx -t
+```
+
+Confirm the marketing homepage, one app route, and the API:
+
+```bash
+curl -sI https://echodesk.us/
+curl -sI https://echodesk.us/login
+curl -sI https://echodesk.us/api/health
+curl -sI https://echodesk.us/privacy
+```
+
+`/login` should be `200` and `text/html` from the SPA. `/` stays the marketing page. `/demo` is not a web-app location.
 
 ## Docs
 
