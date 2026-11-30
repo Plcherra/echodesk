@@ -77,6 +77,7 @@ Business owner
 ```text
 backend/      Python FastAPI backend for voice, mobile API, OAuth, Stripe, cron
 mobile/       Flutter mobile application
+web/          Browser app (Vite + React) for the same account, calls, and billing
 landing/      Static marketing/landing page
 deploy/       Nginx, systemd, deploy scripts, environment examples
 docs/         Canonical product, ops, voice, SMS, and environment docs
@@ -104,6 +105,16 @@ cd mobile
 flutter pub get
 flutter run --dart-define=API_BASE_URL=http://localhost:8000
 ```
+
+### Web app
+
+```bash
+cd web
+npm install
+npm run dev
+```
+
+Open http://127.0.0.1:5173/login. See `web/README.md` for env vars, the sample preview, and nginx deploy notes. The dev server proxies `/api` to the backend on port 8000.
 
 ### Landing
 
