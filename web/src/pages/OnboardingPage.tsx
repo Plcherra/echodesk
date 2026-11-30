@@ -10,9 +10,16 @@ export function OnboardingPage() {
   const prefix = data.demo ? "/demo" : "";
   const [status, setStatus] = useState<OnboardingStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [name, setName] = useState(data.profile?.businessName ?? "");
-  const [address, setAddress] = useState(data.profile?.businessAddress ?? "");
+  const [name, setName] = useState("");
+  const [address, setAddress] = useState("");
+  const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (dirty || data.loading || !data.profile) return;
+    setName(data.profile.businessName);
+    setAddress(data.profile.businessAddress);
+  }, [data.loading, data.profile, dirty]);
 
   useEffect(() => {
     let active = true;
@@ -97,15 +104,30 @@ export function OnboardingPage() {
       </ol>
       <form className="card stack" onSubmit={saveBusiness}>
         <h2>Business</h2>
+        {data.loading ? <p className="lede">Loading your business…</p> : null}
         <label className="field">
           <span>Name</span>
-          <input value={name} onChange={(event) => setName(event.target.value)} />
+          <input
+            value={name}
+            disabled={data.loading}
+            onChange={(event) => {
+              setDirty(true);
+              setName(event.target.value);
+            }}
+          />
         </label>
         <label className="field">
           <span>Address</span>
-          <input value={address} onChange={(event) => setAddress(event.target.value)} />
+          <input
+            value={address}
+            disabled={data.loading}
+            onChange={(event) => {
+              setDirty(true);
+              setAddress(event.target.value);
+            }}
+          />
         </label>
-        <button className="btn secondary" type="submit" disabled={busy}>
+        <button className="btn secondary" type="submit" disabled={busy || data.loading}>
           Save business
         </button>
       </form>

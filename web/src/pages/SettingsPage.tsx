@@ -11,15 +11,17 @@ export function SettingsPage() {
   const navigate = useNavigate();
   const profile = data.profile;
   const prefix = data.demo ? "/demo" : "";
-  const [name, setName] = useState(profile?.businessName ?? "");
-  const [address, setAddress] = useState(profile?.businessAddress ?? "");
+  const [name, setName] = useState("");
+  const [address, setAddress] = useState("");
+  const [dirty, setDirty] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    setName(profile?.businessName ?? "");
-    setAddress(profile?.businessAddress ?? "");
-  }, [profile?.businessName, profile?.businessAddress]);
+    if (dirty || data.loading || !profile) return;
+    setName(profile.businessName);
+    setAddress(profile.businessAddress);
+  }, [data.loading, profile, dirty]);
 
   const apple = isAppleBilled(profile?.billingSource);
   const plan = PUBLIC_PLANS.find((item) => item.id === profile?.planId);
@@ -93,13 +95,27 @@ export function SettingsPage() {
         <h2>Business</h2>
         <label className="field">
           <span>Business name</span>
-          <input value={name} onChange={(event) => setName(event.target.value)} />
+          <input
+            value={name}
+            disabled={data.loading}
+            onChange={(event) => {
+              setDirty(true);
+              setName(event.target.value);
+            }}
+          />
         </label>
         <label className="field">
           <span>Address</span>
-          <input value={address} onChange={(event) => setAddress(event.target.value)} />
+          <input
+            value={address}
+            disabled={data.loading}
+            onChange={(event) => {
+              setDirty(true);
+              setAddress(event.target.value);
+            }}
+          />
         </label>
-        <button className="btn" type="submit" disabled={busy}>
+        <button className="btn" type="submit" disabled={busy || data.loading}>
           Save business
         </button>
       </form>

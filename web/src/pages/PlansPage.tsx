@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Banner, ErrorText, LegalLinks } from "../components/ui";
 import { useData } from "../lib/data";
+import { goTo } from "../lib/navigation";
 import {
   formatPlanPrice,
   isAppleBilled,
@@ -25,14 +26,22 @@ export function PlansPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
-  async function buy(planId: string) {
+  async function buy(planId: string, action: "Subscribe" | "Upgrade") {
     setBusy(planId);
     setError(null);
+    const portal =
+      action === "Upgrade" && (profile?.billingSource === "stripe" || profile?.hasStripeCustomer);
     try {
-      const url = await data.startCheckout(planId);
-      window.location.assign(url);
+      const url = portal ? await data.openBillingPortal() : await data.startCheckout(planId);
+      goTo(url);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not start checkout.");
+      setError(
+        err instanceof Error
+          ? err.message
+          : portal
+            ? "Could not open the billing portal."
+            : "Could not start checkout.",
+      );
       setBusy(null);
     }
   }
@@ -46,7 +55,7 @@ export function PlansPage() {
             {apple
               ? "Your subscription is billed by Apple. The current plan is marked below."
               : billing.entitled
-                ? "Your current plan is marked below. Upgrade takes effect on your next Stripe checkout."
+                ? "Your current plan is marked below. Upgrade opens the billing portal so Stripe changes this subscription instead of starting a second one."
                 : `Every plan starts with ${TRIAL_DAYS} days free and ${TRIAL_MINUTES} call minutes. A card is required. You are not charged until the trial ends.`}
           </p>
         </div>
@@ -86,10 +95,15 @@ export function PlansPage() {
                   style={{ marginTop: 16 }}
                   disabled={action === "Current" || busy !== null}
                   onClick={() => {
-                    if (action === "Subscribe" || action === "Upgrade") void buy(plan.id);
+                    if (action === "Subscribe" || action === "Upgrade") void buy(plan.id, action);
                   }}
                 >
-                  {busy === plan.id ? "Opening checkout…" : action}
+                  {busy === plan.id
+                    ? action === "Upgrade" &&
+                      (profile?.billingSource === "stripe" || profile?.hasStripeCustomer)
+                      ? "Opening billing portal…"
+                      : "Opening checkout…"
+                    : action}
                 </button>
               ) : null}
             </article>

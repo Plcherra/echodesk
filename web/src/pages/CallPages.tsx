@@ -11,14 +11,21 @@ export function CallsPage() {
   const receptionistId = params.get("receptionist") ?? undefined;
   const prefix = data.demo ? "/demo" : "";
   const [calls, setCalls] = useState<CallSummary[] | null>(null);
+  const [offset, setOffset] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
+    setCalls(null);
+    setOffset(0);
     data
-      .listCalls(receptionistId)
-      .then((rows) => {
-        if (active) setCalls(rows);
+      .listCalls(receptionistId, 0)
+      .then((page) => {
+        if (!active) return;
+        setCalls(page.calls);
+        setHasMore(page.hasMore);
       })
       .catch((err: unknown) => {
         if (active) setError(err instanceof Error ? err.message : "Could not load calls.");
@@ -27,6 +34,23 @@ export function CallsPage() {
       active = false;
     };
   }, [data, receptionistId]);
+
+  async function loadMore() {
+    if (!calls || loadingMore) return;
+    const nextOffset = offset + 50;
+    setLoadingMore(true);
+    setError(null);
+    try {
+      const page = await data.listCalls(receptionistId, nextOffset);
+      setOffset(nextOffset);
+      setCalls((current) => [...(current ?? []), ...page.calls]);
+      setHasMore(page.hasMore);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load more calls.");
+    } finally {
+      setLoadingMore(false);
+    }
+  }
 
   return (
     <div className="stack">
@@ -58,6 +82,11 @@ export function CallsPage() {
             </Link>
           ))
         )}
+        {hasMore ? (
+          <button className="btn secondary" type="button" onClick={() => void loadMore()} disabled={loadingMore}>
+            {loadingMore ? "Loading…" : "Load more"}
+          </button>
+        ) : null}
       </section>
     </div>
   );

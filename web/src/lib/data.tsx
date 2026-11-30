@@ -36,10 +36,13 @@ export type DataApi = {
   getReceptionist: (id: string) => Promise<Receptionist>;
   saveReceptionist: (
     id: string,
-    patch: Partial<Receptionist> & { bookableHours?: WeeklyHours },
+    patch: Partial<Receptionist> & { bookableHours?: WeeklyHours; clearVoiceClone?: boolean },
   ) => Promise<void>;
   createReceptionist: (input: CreateReceptionistInput) => Promise<{ id: string; phoneNumber: string | null }>;
-  listCalls: (receptionistId?: string) => Promise<CallSummary[]>;
+  listCalls: (
+    receptionistId?: string,
+    offset?: number,
+  ) => Promise<{ calls: CallSummary[]; hasMore: boolean }>;
   getCall: (receptionistId: string, callId: string) => Promise<CallDetail>;
   recordingUrl: (receptionistId: string, callId: string) => Promise<string>;
   onboarding: () => Promise<OnboardingStatus>;
@@ -81,6 +84,7 @@ function profileFromRow(row: Record<string, unknown>, fallbackEmail: string): Pr
     billingPlan: str(row.billing_plan) || null,
     planId: planIdFromBillingPlan(str(row.billing_plan)),
     billingSource: str(meta.billing_source),
+    hasStripeCustomer: Boolean(str(row.stripe_customer_id)),
     includedMinutes: typeof included === "number" ? included : null,
     onboardingCompletedAt: str(row.onboarding_completed_at) || null,
     calendarId: str(row.calendar_id) || null,
@@ -112,6 +116,7 @@ function receptionistFromRow(row: Record<string, unknown>): Receptionist {
     systemPrompt: str(row.system_prompt),
     extraInstructions: str(row.extra_instructions),
     voicePresetKey: str(row.voice_preset_key) || "professional_calm",
+    voiceCloneId: str(row.voice_clone_id) || null,
     assistantIdentity: str(row.assistant_identity),
     bookableHours,
   };
@@ -143,7 +148,9 @@ async function accessToken(): Promise<string> {
 }
 
 const RECEPTIONIST_COLUMNS =
-  "id, name, phone_number, inbound_phone_number, status, calendar_id, mode, greeting, system_prompt, extra_instructions, voice_preset_key, assistant_identity, bookable_hours, deleted_at";
+  "id, name, phone_number, inbound_phone_number, status, calendar_id, mode, greeting, system_prompt, extra_instructions, voice_preset_key, voice_clone_id, assistant_identity, bookable_hours, deleted_at";
+
+const CALL_PAGE_SIZE = 50;
 
 async function listOwnedReceptionists(userId: string | undefined): Promise<Receptionist[]> {
   if (!userId) return [];
@@ -182,7 +189,7 @@ export function LiveDataProvider({ children }: { children: ReactNode }) {
     const { data, error: readError } = await client
       .from("users")
       .select(
-        "id, email, business_name, business_address, subscription_status, billing_plan, billing_plan_metadata, onboarding_completed_at, calendar_id",
+        "id, email, business_name, business_address, subscription_status, billing_plan, billing_plan_metadata, onboarding_completed_at, calendar_id, stripe_customer_id",
       )
       .eq("id", user.id)
       .maybeSingle();
@@ -250,7 +257,6 @@ export function LiveDataProvider({ children }: { children: ReactNode }) {
         } catch {
           // Dashboard still renders receptionists if the summary call fails.
         }
-        if (usageMinutes <= 0 && totalMinutes > 0) usageMinutes = Math.ceil(totalMinutes);
         return { totalCalls, totalMinutes, usageMinutes, recentCalls: recent, receptionists };
       },
       listReceptionists() {
@@ -270,6 +276,7 @@ export function LiveDataProvider({ children }: { children: ReactNode }) {
         if ("systemPrompt" in patch) body.system_prompt = patch.systemPrompt ?? "";
         if ("extraInstructions" in patch) body.extra_instructions = patch.extraInstructions ?? "";
         if ("voicePresetKey" in patch) body.voice_preset_key = patch.voicePresetKey;
+        if (patch.clearVoiceClone) body.voice_clone_id = null;
         if ("assistantIdentity" in patch) body.assistant_identity = patch.assistantIdentity ?? "";
         if ("mode" in patch) body.mode = patch.mode;
         await api(`/api/mobile/receptionists/${id}`, { method: "PATCH", body, token });
@@ -304,7 +311,7 @@ export function LiveDataProvider({ children }: { children: ReactNode }) {
         });
         return { id: result.id ?? "", phoneNumber: result.phoneNumber ?? null };
       },
-      async listCalls(receptionistId) {
+      async listCalls(receptionistId, offset = 0) {
         const token = await accessToken();
         const ids = receptionistId
           ? [receptionistId]
@@ -312,7 +319,7 @@ export function LiveDataProvider({ children }: { children: ReactNode }) {
         const groups = await Promise.all(
           ids.map(async (id) => {
             const result = await api<{ calls?: unknown[] }>(
-              `/api/mobile/receptionists/${id}/call-history?limit=50`,
+              `/api/mobile/receptionists/${id}/call-history?limit=${CALL_PAGE_SIZE}&offset=${offset}`,
               { token },
             );
             return (result.calls ?? []).map((row) => {
@@ -331,9 +338,8 @@ export function LiveDataProvider({ children }: { children: ReactNode }) {
             });
           }),
         );
-        return groups
-          .flat()
-          .sort((a, b) => (b.startedAt ?? "").localeCompare(a.startedAt ?? ""));
+        const calls = groups.flat().sort((a, b) => (b.startedAt ?? "").localeCompare(a.startedAt ?? ""));
+        return { calls, hasMore: groups.some((group) => group.length === CALL_PAGE_SIZE) };
       },
       async getCall(receptionistId, callId) {
         const token = await accessToken();
@@ -484,7 +490,11 @@ export function DemoDataProvider({ children }: { children: ReactNode }) {
       },
       async saveReceptionist(id, patch) {
         setReceptionists((current) =>
-          current.map((item) => (item.id === id ? { ...item, ...patch } : item)),
+          current.map((item) =>
+            item.id === id
+              ? { ...item, ...patch, voiceCloneId: patch.clearVoiceClone ? null : item.voiceCloneId }
+              : item,
+          ),
         );
       },
       async createReceptionist(input) {
@@ -501,6 +511,7 @@ export function DemoDataProvider({ children }: { children: ReactNode }) {
             systemPrompt: "",
             extraInstructions: input.extraInstructions,
             voicePresetKey: input.voicePresetKey,
+            voiceCloneId: null,
             assistantIdentity: input.assistantIdentity,
             bookableHours: input.bookableHours,
           },
@@ -508,10 +519,11 @@ export function DemoDataProvider({ children }: { children: ReactNode }) {
         ]);
         return { id, phoneNumber: "+12125550199" };
       },
-      async listCalls(receptionistId) {
-        return calls
+      async listCalls(receptionistId, offset = 0) {
+        const rows = calls
           .filter((call) => !receptionistId || call.receptionistId === receptionistId)
           .map(toSummary);
+        return { calls: offset > 0 ? [] : rows, hasMore: false };
       },
       async getCall(receptionistId, callId) {
         const found = calls.find(

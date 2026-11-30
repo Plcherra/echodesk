@@ -7,6 +7,8 @@ export type Profile = {
   billingPlan: string | null;
   planId: string | null;
   billingSource: string;
+  /** True when users.stripe_customer_id is set. Upgrades must use the billing portal. */
+  hasStripeCustomer: boolean;
   includedMinutes: number | null;
   onboardingCompletedAt: string | null;
   calendarId: string | null;
@@ -23,6 +25,7 @@ export type Receptionist = {
   systemPrompt: string;
   extraInstructions: string;
   voicePresetKey: string;
+  voiceCloneId: string | null;
   assistantIdentity: string;
   bookableHours: WeeklyHours;
 };
@@ -90,6 +93,20 @@ export const WEEKDAYS = [
   ["sat", "Saturday"],
   ["sun", "Sunday"],
 ] as const;
+
+/** Matches backend `normalize_bookable_hours`: an all-closed week is rejected and ignored. */
+export function bookableHoursError(hours: WeeklyHours): string | null {
+  const openDays = Object.values(hours).filter((day) => day.open);
+  if (openDays.length === 0) {
+    return "At least one day must be open. Closing every day is ignored, and weekday hours stay bookable.";
+  }
+  for (const day of openDays) {
+    if (!/^\d{2}:\d{2}/.test(day.start) || !/^\d{2}:\d{2}/.test(day.end)) {
+      return "Each open day needs a start and end time.";
+    }
+  }
+  return null;
+}
 
 export function defaultHours(): WeeklyHours {
   const hours: WeeklyHours = {};

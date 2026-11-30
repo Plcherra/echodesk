@@ -9,6 +9,7 @@ export const DEMO_PROFILE: Profile = {
   billingPlan: "subscription_growth",
   planId: "growth",
   billingSource: "stripe",
+  hasStripeCustomer: true,
   includedMinutes: 750,
   onboardingCompletedAt: "2026-11-02T15:00:00Z",
   calendarId: "owner@mapleandco.example",
@@ -20,6 +21,7 @@ export function appleDemoProfile(): Profile {
     billingPlan: "subscription_starter",
     planId: "starter",
     billingSource: "apple",
+    hasStripeCustomer: false,
     includedMinutes: 250,
     subscriptionStatus: "active",
   };
@@ -36,6 +38,7 @@ export const DEMO_RECEPTIONIST: Receptionist = {
   systemPrompt: "You book haircuts, color, and consultations. Confirm the service, the stylist if they have one, and the time.",
   extraInstructions: "Last appointment starts at 6pm. Mention street parking on Grove.",
   voicePresetKey: "friendly_warm",
+  voiceCloneId: null,
   assistantIdentity: "Ava at Maple & Co.",
   bookableHours: defaultHours(),
 };

@@ -4,6 +4,7 @@ import { Banner, ErrorText } from "../components/ui";
 import { useData } from "../lib/data";
 import { formatPhone } from "../lib/format";
 import {
+  bookableHoursError,
   defaultHours,
   VOICE_PRESETS,
   WEEKDAYS,
@@ -72,13 +73,18 @@ export function ReceptionistPage() {
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [voiceTouched, setVoiceTouched] = useState(false);
+  const [loadedCloneId, setLoadedCloneId] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
     data
       .getReceptionist(id)
       .then((row) => {
-        if (active) setItem(row);
+        if (!active) return;
+        setItem(row);
+        setLoadedCloneId(row.voiceCloneId);
+        setVoiceTouched(false);
       })
       .catch((err: unknown) => {
         if (active) setError(err instanceof Error ? err.message : "Could not load this receptionist.");
@@ -91,11 +97,18 @@ export function ReceptionistPage() {
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
     if (!item) return;
+    const hoursError = bookableHoursError(item.bookableHours);
+    if (hoursError) {
+      setError(hoursError);
+      return;
+    }
     setBusy(true);
     setSaved(false);
     setError(null);
     try {
-      await data.saveReceptionist(item.id, item);
+      const clearVoiceClone = Boolean(loadedCloneId) && voiceTouched;
+      await data.saveReceptionist(item.id, { ...item, clearVoiceClone });
+      if (clearVoiceClone) setLoadedCloneId(null);
       setSaved(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save.");
@@ -167,11 +180,20 @@ export function ReceptionistPage() {
             onChange={(event) => setItem({ ...item, extraInstructions: event.target.value })}
           />
         </label>
+        {loadedCloneId && !voiceTouched ? (
+          <Banner>
+            A custom voice is active on calls. The preset below is not what callers hear until you
+            choose one and save.
+          </Banner>
+        ) : null}
         <label className="field">
           <span>Voice</span>
           <select
             value={item.voicePresetKey}
-            onChange={(event) => setItem({ ...item, voicePresetKey: event.target.value })}
+            onChange={(event) => {
+              setVoiceTouched(true);
+              setItem({ ...item, voicePresetKey: event.target.value });
+            }}
           >
             {VOICE_PRESETS.map((preset) => (
               <option key={preset.key} value={preset.key}>
@@ -242,6 +264,11 @@ export function CreateReceptionistPage() {
     event.preventDefault();
     if (!consent) {
       setError("Consent confirmation is required before creating a receptionist.");
+      return;
+    }
+    const hoursError = bookableHoursError(hours);
+    if (hoursError) {
+      setError(hoursError);
       return;
     }
     setBusy(true);
