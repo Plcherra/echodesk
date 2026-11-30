@@ -62,11 +62,56 @@ Terms: https://echodesk.us/terms.html
 
 ## Deploy
 
-Do not point nginx at this app until you mean to. Merging this repo does not switch the live site; `deploy/nginx` is unchanged.
+Production nginx serves this app from `/var/www/echodesk-web` on the account routes below. `/` stays the marketing site in `landing/`. `/demo` is in the build for local sample screens and is not routed on the VPS.
 
-1. `cd web && npm ci && npm run build`
-2. Copy `web/dist/` to the VPS, for example `/var/www/echodesk-web`.
-3. On the `echodesk.us` server block, keep `/api/`, `/privacy`, `/terms`, `/opt-in`, and `/auth/callback` as they are. Serve the marketing site at `/`. Add exact app paths that fall through to the SPA:
+A normal VPS redeploy builds and publishes the app. As `echodesk`, from `/opt/echodesk/app`:
+
+```bash
+cd /opt/echodesk/app
+git fetch origin
+git pull origin main
+node -v
+npm -v
+bash deploy/scripts/deploy-systemd.sh
+sudo nginx -t
+```
+
+`DEPLOY_WEB` defaults to 1. `SKIP_WEB=1` skips the web build. The script soft-fails the web step so a Node problem does not block the backend. `sync-nginx-config.sh` (which `deploy-systemd.sh` runs) replaces `{{WEB_ROOT}}` with `/var/www/echodesk-web`, runs `sudo nginx -t`, and reloads nginx.
+
+Web build only, then the same nginx test:
+
+```bash
+cd /opt/echodesk/app
+bash deploy/scripts/deploy-web.sh
+bash deploy/scripts/sync-nginx-config.sh
+sudo nginx -t
+```
+
+### Node.js
+
+Vite 6.4 needs **Node.js 18.x, 20.x, or 22+**. Node 19 and 21 are not supported. CI uses Node.js 22. Ubuntu 24.04’s apt `nodejs` (18.x) is new enough. If `node` or `npm` is missing or older:
+
+```bash
+curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+sudo apt-get install -y nodejs
+node -v && npm -v
+```
+
+`deploy-web.sh` exits with those install commands when Node is missing or too old.
+
+### What the build uses
+
+The script reads `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` from the app `.env` (`/opt/echodesk/app/.env`) and exports them as `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`. It sets `VITE_API_BASE_URL` empty (same-origin `/api`). It does not print the values. Then:
+
+```bash
+cd web && npm ci --include=dev && npm run build
+```
+
+`web/dist/` is rsynced to `/var/www/echodesk-web` as `www-data`, directories `755`, files `644`.
+
+### nginx routes
+
+`deploy/nginx/callbot.conf.template` (port 80 and 443) and `callbot-http-only.conf.template` already contain these locations. `/`, `/api/`, `/privacy`, `/terms`, `/opt-in`, `/auth/callback`, and the voice WebSocket locations are unchanged.
 
 ```nginx
 location /login { root /var/www/echodesk-web; try_files /index.html =404; }
@@ -78,15 +123,14 @@ location /plans { root /var/www/echodesk-web; try_files /index.html =404; }
 location /settings { root /var/www/echodesk-web; try_files /index.html =404; }
 location /receptionists { root /var/www/echodesk-web; try_files /index.html =404; }
 location /calls { root /var/www/echodesk-web; try_files /index.html =404; }
-location /assets/ { root /var/www/echodesk-web; }
+location ^~ /assets/ { root /var/www/echodesk-web; try_files $uri =404; }
 ```
 
-The SPA assets are emitted under `/assets/`. If that clashes with a landing file, give the web build a distinct `base` and update these locations together.
+The `/receptionists` prefix covers `/receptionists/new` and `/receptionists/:id`. The `/calls` prefix covers `/calls/:receptionistId/:callId`. Router paths checked in `web/src/App.tsx`: those, plus `/demo` (omitted) and `/` (left on the marketing site).
 
-4. Set `NEXT_PUBLIC_APP_URL` to the origin that serves `/dashboard` (today that is `https://echodesk.us` if these locations are on that host).
-5. Reload nginx after `nginx -t`.
+`/assets/` is Vite’s hashed JS and CSS. The marketing site emits CSS under `/_astro/` on `/var/www/echodesk-landing`, so the two docroots do not share that URL prefix.
 
-`/demo` is included in the build for the sample preview. Omit that location in production if you do not want it public.
+`NEXT_PUBLIC_APP_URL` / `APP_URL` should be the origin that serves `/dashboard` (`https://echodesk.us` when these locations are on that host). Checkout success is `{APP_URL}/dashboard?session_id=...` and the billing portal returns to `{APP_URL}/settings`.
 
 ## Follow-ups
 

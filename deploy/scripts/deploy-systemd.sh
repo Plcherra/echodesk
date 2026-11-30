@@ -46,6 +46,24 @@ else
   echo "=== Skipping landing deploy (set DEPLOY_LANDING=1 to enable) ==="
 fi
 
+# Vite web app. On by default for a manual run. CI also sets DEPLOY_WEB=1.
+# SKIP_WEB=1 skips the build. Soft-fail like landing so a Node problem does not
+# block the backend restart.
+if [ "${SKIP_WEB:-}" = "1" ]; then
+  echo "=== Skipping web deploy (SKIP_WEB=1) ==="
+elif [ "${DEPLOY_WEB:-1}" = "1" ]; then
+  echo "=== Deploying web app ==="
+  if bash ./deploy/scripts/deploy-web.sh; then
+    echo "Web deploy OK"
+  else
+    echo "WARNING: web app deploy failed (often node/npm or sudo). On the VPS run:"
+    echo "  bash deploy/scripts/deploy-web.sh"
+    echo "Without this, https://echodesk.us/login and the other app routes are not served from /var/www/echodesk-web."
+  fi
+else
+  echo "=== Skipping web deploy (set DEPLOY_WEB=1 to enable) ==="
+fi
+
 echo "=== Installing/restarting systemd service ==="
 UNIT_SRC="$ROOT/deploy/systemd/echodesk-backend.service"
 UNIT_DST="/etc/systemd/system/echodesk-backend.service"

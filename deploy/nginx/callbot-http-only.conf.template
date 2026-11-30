@@ -5,6 +5,10 @@
 # will fail. Use full config (callbot.conf.template) for voice calls.
 #
 # Install: sudo cp deploy/nginx/callbot-http-only.conf.template /etc/nginx/sites-available/callbot
+#
+# Replace {{LANDING_ROOT}} (normally /var/www/echodesk-landing) and
+# {{WEB_ROOT}} (normally /var/www/echodesk-web) before loading this file.
+# sync-nginx-config.sh does both substitutions.
 
 server {
     listen 80;
@@ -95,6 +99,54 @@ server {
         root {{LANDING_ROOT}};
         charset utf-8;
         try_files /auth/callback/index.html =404;
+    }
+
+    # Vite web app (web/src/App.tsx). Prefixes also cover:
+    #   /receptionists/new, /receptionists/:id
+    #   /calls/:receptionistId/:callId
+    # /demo is not published. /, /api/, compliance pages, /auth/callback, and
+    # the voice websocket locations above stay as they are.
+    # /assets/ is Vite's hashed output, rooted at WEB_ROOT. Landing files live
+    # under /_astro/ on LANDING_ROOT, so this does not serve marketing assets.
+    location /login {
+        root {{WEB_ROOT}};
+        try_files /index.html =404;
+    }
+    location /signup {
+        root {{WEB_ROOT}};
+        try_files /index.html =404;
+    }
+    location /reset-password {
+        root {{WEB_ROOT}};
+        try_files /index.html =404;
+    }
+    location /onboarding {
+        root {{WEB_ROOT}};
+        try_files /index.html =404;
+    }
+    location /dashboard {
+        root {{WEB_ROOT}};
+        try_files /index.html =404;
+    }
+    location /plans {
+        root {{WEB_ROOT}};
+        try_files /index.html =404;
+    }
+    location /settings {
+        root {{WEB_ROOT}};
+        try_files /index.html =404;
+    }
+    location /receptionists {
+        root {{WEB_ROOT}};
+        try_files /index.html =404;
+    }
+    location /calls {
+        root {{WEB_ROOT}};
+        try_files /index.html =404;
+    }
+    location ^~ /assets/ {
+        root {{WEB_ROOT}};
+        try_files $uri =404;
     }
 
     # Static landing (served by nginx)

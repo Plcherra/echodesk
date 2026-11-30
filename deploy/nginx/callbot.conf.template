@@ -27,10 +27,20 @@
 #   Do not leave the literal placeholder in the live nginx file.
 #   Prefer a path readable by nginx/www-data, e.g. /var/www/echodesk-landing.
 #
+# IMPORTANT about WEB_ROOT:
+#   {{WEB_ROOT}} is the Vite SPA docroot, normally /var/www/echodesk-web.
+#   sync-nginx-config.sh substitutes it. Do not leave the placeholder in the live file.
+#   App routes (/login, /signup, /reset-password, /onboarding, /dashboard, /plans,
+#   /settings, /receptionists, /calls) and /assets/ use this root.
+#   /assets/ is Vite's hashed output. Landing CSS is under /_astro/, so the two
+#   trees do not share a URL prefix.
+#
 # Quick deploy example:
-#   sudo mkdir -p /var/www/echodesk-landing
+#   sudo mkdir -p /var/www/echodesk-landing /var/www/echodesk-web
 #   sudo rsync -a /opt/echodesk/app/landing/dist/ /var/www/echodesk-landing/
-#   sed "s|{{LANDING_ROOT}}|/var/www/echodesk-landing|g" deploy/nginx/callbot.conf.template | sudo tee /etc/nginx/sites-available/callbot >/dev/null
+#   sed -e "s|{{LANDING_ROOT}}|/var/www/echodesk-landing|g" \
+#       -e "s|{{WEB_ROOT}}|/var/www/echodesk-web|g" \
+#       deploy/nginx/callbot.conf.template | sudo tee /etc/nginx/sites-available/callbot >/dev/null
 
 server {
     listen 80;
@@ -135,6 +145,54 @@ server {
         root {{LANDING_ROOT}};
         charset utf-8;
         try_files /auth/callback/index.html =404;
+    }
+
+    # Vite web app (web/src/App.tsx). Prefixes also cover:
+    #   /receptionists/new, /receptionists/:id
+    #   /calls/:receptionistId/:callId
+    # /demo is not published. /, /api/, compliance pages, /auth/callback, and
+    # the voice websocket locations above stay as they are.
+    # /assets/ is Vite's hashed output, rooted at WEB_ROOT. Landing files live
+    # under /_astro/ on LANDING_ROOT, so this does not serve marketing assets.
+    location /login {
+        root {{WEB_ROOT}};
+        try_files /index.html =404;
+    }
+    location /signup {
+        root {{WEB_ROOT}};
+        try_files /index.html =404;
+    }
+    location /reset-password {
+        root {{WEB_ROOT}};
+        try_files /index.html =404;
+    }
+    location /onboarding {
+        root {{WEB_ROOT}};
+        try_files /index.html =404;
+    }
+    location /dashboard {
+        root {{WEB_ROOT}};
+        try_files /index.html =404;
+    }
+    location /plans {
+        root {{WEB_ROOT}};
+        try_files /index.html =404;
+    }
+    location /settings {
+        root {{WEB_ROOT}};
+        try_files /index.html =404;
+    }
+    location /receptionists {
+        root {{WEB_ROOT}};
+        try_files /index.html =404;
+    }
+    location /calls {
+        root {{WEB_ROOT}};
+        try_files /index.html =404;
+    }
+    location ^~ /assets/ {
+        root {{WEB_ROOT}};
+        try_files $uri =404;
     }
 
     # Main landing/static site.
@@ -256,6 +314,54 @@ server {
         root {{LANDING_ROOT}};
         charset utf-8;
         try_files /auth/callback/index.html =404;
+    }
+
+    # Vite web app (web/src/App.tsx). Prefixes also cover:
+    #   /receptionists/new, /receptionists/:id
+    #   /calls/:receptionistId/:callId
+    # /demo is not published. /, /api/, compliance pages, /auth/callback, and
+    # the voice websocket locations above stay as they are.
+    # /assets/ is Vite's hashed output, rooted at WEB_ROOT. Landing files live
+    # under /_astro/ on LANDING_ROOT, so this does not serve marketing assets.
+    location /login {
+        root {{WEB_ROOT}};
+        try_files /index.html =404;
+    }
+    location /signup {
+        root {{WEB_ROOT}};
+        try_files /index.html =404;
+    }
+    location /reset-password {
+        root {{WEB_ROOT}};
+        try_files /index.html =404;
+    }
+    location /onboarding {
+        root {{WEB_ROOT}};
+        try_files /index.html =404;
+    }
+    location /dashboard {
+        root {{WEB_ROOT}};
+        try_files /index.html =404;
+    }
+    location /plans {
+        root {{WEB_ROOT}};
+        try_files /index.html =404;
+    }
+    location /settings {
+        root {{WEB_ROOT}};
+        try_files /index.html =404;
+    }
+    location /receptionists {
+        root {{WEB_ROOT}};
+        try_files /index.html =404;
+    }
+    location /calls {
+        root {{WEB_ROOT}};
+        try_files /index.html =404;
+    }
+    location ^~ /assets/ {
+        root {{WEB_ROOT}};
+        try_files $uri =404;
     }
 
     # Static landing (served by nginx)
