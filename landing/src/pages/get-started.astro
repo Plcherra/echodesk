@@ -1,5 +1,9 @@
 ---
-const plan = Astro.url.searchParams.get("plan") || "trial";
+const requested = Astro.url.searchParams.get("plan");
+const plan =
+  requested === "starter" || requested === "growth" || requested === "business" || requested === "trial"
+    ? requested
+    : "trial";
 const planLabel =
   plan === "starter"
     ? "Starter"
@@ -8,6 +12,7 @@ const planLabel =
       : plan === "business"
         ? "Business"
         : "14-day free trial";
+const signupHref = `/signup?plan=${plan}`;
 ---
 <!doctype html>
 <html lang="en">
@@ -17,7 +22,7 @@ const planLabel =
     <title>Get started with EchoDesk</title>
     <meta
       name="description"
-      content="Create your EchoDesk account in the mobile app. App Store and Google Play listings are coming soon."
+      content="Create your EchoDesk account in the browser, or sign in if you already have one."
     />
     <link rel="icon" type="image/png" href="/favicon.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -71,6 +76,7 @@ const planLabel =
       }
       .steps {
         border-top: 1px solid var(--line);
+        margin-top: 28px;
         padding-top: 8px;
       }
       .step {
@@ -86,6 +92,9 @@ const planLabel =
         margin: 0;
         color: var(--muted);
         line-height: 1.5;
+      }
+      .step a {
+        color: var(--brand);
       }
       .actions {
         display: flex;
@@ -133,46 +142,50 @@ const planLabel =
   <body>
     <div class="shell">
       <a class="back" href="/">← Back to EchoDesk</a>
-      <h1>Create your {planLabel} account in the EchoDesk app</h1>
+      <h1 id="plan-title">Create your {planLabel} account</h1>
       <p class="lede">
-        EchoDesk is a mobile app. There is no browser signup. Get the app, tap
-        <strong>Create account</strong>, and pick one of five professional voices for your receptionist.
+        Create your EchoDesk account in the browser, then connect your calendar and choose a receptionist voice.
+        If you already have an account, sign in.
       </p>
+      <div class="actions">
+        <a class="button primary" href={signupHref} data-signup>Create account</a>
+        <a class="button quiet" href="/login">Sign in</a>
+      </div>
       <div class="steps">
         <div class="step">
-          <strong>1. Get the app</strong>
+          <strong>1. Create your account</strong>
           <p>
-            App Store and Google Play listings are coming soon. If you already have EchoDesk installed,
-            open it from your phone. Need a build? Email
-            <a href="mailto:echodesk2@gmail.com">echodesk2@gmail.com</a>.
+            Open <a href={signupHref} data-signup>Create account</a> and use the email you want for billing and
+            confirmations. Already registered? <a href="/login">Sign in</a>.
           </p>
         </div>
         <div class="step">
-          <strong>2. Create your account</strong>
+          <strong>2. Confirm your email</strong>
           <p>
-            On the first screen, tap <strong>Create account</strong>. Use the email you want for billing
-            and confirmations.
+            Open the confirmation link from your inbox. It brings you back to this site so you can sign in
+            with the same email.
           </p>
         </div>
         <div class="step">
-          <strong>3. Confirm your email</strong>
-          <p>
-            Open the confirmation link from your inbox. You should return to the app
-            (or open the app and log in with the same email).
-          </p>
-        </div>
-        <div class="step">
-          <strong>4. Connect your calendar and pick a voice</strong>
+          <strong>3. Connect your calendar and pick a voice</strong>
           <p>
             Connect Google Calendar, create a receptionist, and choose one of five professional voices.
             EchoDesk answers calls and books from your real availability.
+          </p>
+        </div>
+        <div class="step">
+          <strong>4. Or continue in the mobile app</strong>
+          <p>
+            App Store and Google Play listings are coming soon. If EchoDesk is already installed, open it
+            from your phone. Need a build? Email
+            <a href="mailto:echodesk2@gmail.com">echodesk2@gmail.com</a>.
           </p>
         </div>
       </div>
       <div class="actions">
         <span class="button soon" aria-disabled="true">App Store — Listing soon</span>
         <span class="button soon" aria-disabled="true">Google Play — Listing soon</span>
-        <a class="button primary" href="echodesk://auth-callback">Open EchoDesk app</a>
+        <a class="button quiet" href="echodesk://auth-callback">Open EchoDesk app</a>
         <a class="button quiet" href="mailto:echodesk2@gmail.com?subject=EchoDesk%20help">Email support</a>
       </div>
       <p class="note">
@@ -181,5 +194,25 @@ const planLabel =
         Privacy, terms, and SMS opt-in stay on this site.
       </p>
     </div>
+    <script is:inline>
+      (function () {
+        var requested = new URLSearchParams(window.location.search).get("plan");
+        var plan =
+          requested === "starter" || requested === "growth" || requested === "business" || requested === "trial"
+            ? requested
+            : "trial";
+        var labels = {
+          trial: "14-day free trial",
+          starter: "Starter",
+          growth: "Growth",
+          business: "Business",
+        };
+        var title = document.getElementById("plan-title");
+        if (title) title.textContent = "Create your " + labels[plan] + " account";
+        var href = "/signup?plan=" + plan;
+        var links = document.querySelectorAll("[data-signup]");
+        for (var i = 0; i < links.length; i++) links[i].setAttribute("href", href);
+      })();
+    </script>
   </body>
 </html>
