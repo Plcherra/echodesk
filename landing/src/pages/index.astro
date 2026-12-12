@@ -12,7 +12,7 @@ const plans = [
     minutes: "60 call minutes included",
     note: "Limited launch offer for the first 100 customers. Answering pauses when trial minutes run out.",
     cta: "Start free trial",
-    href: "/get-started?plan=trial",
+    href: "/signup?plan=trial",
     spotsLabel: trialSpotsLabel,
     liveSpots: true,
     features: [
@@ -31,7 +31,7 @@ const plans = [
     minutes: "400 minutes included",
     note: "For independent operators and small service businesses that want reliable call coverage.",
     cta: "Choose Starter",
-    href: "/get-started?plan=starter",
+    href: "/signup?plan=starter",
     featured: true,
     overage: "$0.20 / extra minute",
     features: ["AI call answering", "Calendar booking", "Call history and recordings", "Appointment review"],
@@ -43,7 +43,7 @@ const plans = [
     minutes: "850 minutes included",
     note: "For growing teams that need more weekly call coverage without jumping to Business.",
     cta: "Choose Growth",
-    href: "/get-started?plan=growth",
+    href: "/signup?plan=growth",
     overage: "$0.20 / extra minute",
     features: ["Everything in Starter", "Higher included usage", "Staff and locations", "Priority email support"],
   },
@@ -54,7 +54,7 @@ const plans = [
     minutes: "1,350 minutes included",
     note: "For busier teams that need more receptionist coverage across the week.",
     cta: "Choose Business",
-    href: "/get-started?plan=business",
+    href: "/signup?plan=business",
     overage: "$0.20 / extra minute",
     features: ["Everything in Growth", "Highest included usage", "Priority setup support", "Multi-location ready"],
   },
@@ -1223,14 +1223,27 @@ const testimonials = [
 
         .nav {
           min-height: 66px;
+          display: flex;
+          justify-content: space-between;
+          gap: 12px;
         }
 
         .nav-links {
           display: none;
         }
 
-        .nav-actions .quiet {
-          display: none;
+        .brand {
+          justify-self: start;
+          flex-shrink: 0;
+        }
+
+        .nav-actions {
+          margin-left: auto;
+          flex-shrink: 0;
+        }
+
+        .nav-actions .button {
+          white-space: nowrap;
         }
 
         h1 {
@@ -1293,6 +1306,13 @@ const testimonials = [
 
         .nav-actions .button {
           width: auto;
+          padding: 0 12px;
+        }
+      }
+
+      @media (max-width: 340px) {
+        .brand-word {
+          display: none;
         }
       }
     </style>
@@ -1302,7 +1322,7 @@ const testimonials = [
       <div class="shell nav">
         <a class="brand" href="#top" aria-label="EchoDesk home">
           <img class="brand-mark" src="/images/echodesk-logo-mark.png" alt="" width="34" height="34" />
-          <span>EchoDesk</span>
+          <span class="brand-word">EchoDesk</span>
         </a>
         <nav class="nav-links" aria-label="Primary navigation">
           <a href="#pricing">Pricing</a>
@@ -1311,8 +1331,8 @@ const testimonials = [
           <a href="#testimonials">Stories</a>
         </nav>
         <div class="nav-actions">
-          <a class="button quiet" href="/get-started">Get the app</a>
-          <a class="button primary" href="#pricing">See pricing</a>
+          <a class="button quiet" href="/login">Sign in</a>
+          <a class="button primary" href="/signup">Create account</a>
         </div>
       </div>
     </header>
@@ -1331,8 +1351,9 @@ const testimonials = [
               {voices.map((voice) => <li>{voice}</li>)}
             </ul>
             <div class="hero-actions">
-              <a class="button primary" href="/get-started?plan=trial">Start free trial</a>
+              <a class="button primary" href="/signup?plan=trial">Start free trial</a>
               <a class="button" href="#pricing">View plans</a>
+              <a class="button" href="/login">Sign in</a>
             </div>
             <p class="hero-note">Plans start at $69/month. Included minutes, clear overage, no long-term contract.</p>
           </div>
@@ -1650,7 +1671,8 @@ const testimonials = [
             with calm consistency.
           </p>
           <div class="final-actions">
-            <a class="button primary" href="/get-started?plan=trial">Get the app</a>
+            <a class="button primary" href="/signup?plan=trial">Create account</a>
+            <a class="button" href="/login">Sign in</a>
             <a class="button" href="mailto:echodesk2@gmail.com?subject=EchoDesk%20help">Email support</a>
           </div>
         </div>
@@ -1684,10 +1706,10 @@ const testimonials = [
           if (cta) {
             if (remaining > 0) {
               cta.textContent = "Start free trial";
-              cta.setAttribute("href", "/get-started?plan=trial");
+              cta.setAttribute("href", "/signup?plan=trial");
             } else {
-              cta.textContent = "Get the app";
-              cta.setAttribute("href", "/get-started?plan=starter");
+              cta.textContent = "Create account";
+              cta.setAttribute("href", "/signup?plan=starter");
             }
           }
         }
