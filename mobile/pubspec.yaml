@@ -1,7 +1,7 @@
 name: echodesk_mobile
 description: Echodesk AI receptionist mobile app.
 publish_to: "none"
-version: 1.0.0+4
+version: 1.0.0+5
 
 environment:
   sdk: ">=3.2.0 <4.0.0"
