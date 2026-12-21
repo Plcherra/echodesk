@@ -57,7 +57,7 @@ open ios/Runner.xcworkspace
    command is obvious. `false` is only the kill switch that hides purchasing.
 
 ```bash
-flutter build ipa --release --build-number=4 \
+flutter build ipa --release --build-number=5 \
   --dart-define=PURCHASES_ENABLED=true \
   --dart-define=API_BASE_URL=https://echodesk.us \
   --dart-define=SUPABASE_URL=$SUPABASE_URL \
@@ -74,7 +74,7 @@ Optional, only if the App Store product ids differ from the defaults
   --dart-define=APPLE_IAP_PRODUCT_BUSINESS=com.echodesk.sub.business.monthly \
 ```
 
-Current store build: version `1.0.0`, build number `4` (`pubspec.yaml` `1.0.0+4`).
+Current store build: version `1.0.0`, build number `5` (`pubspec.yaml` `1.0.0+5`).
 Prices on the paywall come from StoreKit. Do not hard-code them. App Store
 Connect setup is in `APP_STORE_IAP_SETUP.md`. Review notes are in
 `APP_REVIEW_NOTES.md`.
