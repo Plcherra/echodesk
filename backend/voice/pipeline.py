@@ -24,6 +24,7 @@ from voice.pipeline_constants import (
     MAX_HISTORY,
     MIN_CONFIDENCE,
     SHORT_PAUSE_MAX_WORDS,
+    COMPOUND_QUESTION_REMINDER,
     VOICE_OUTPUT_INSTRUCTIONS,
     voice_debounce_fallback_ms,
     voice_debounce_ms,
@@ -38,6 +39,7 @@ from voice.pipeline_templates import (
 from supabase_client import create_service_role_client
 from voice.pipeline_transcript import (
     assemble_call_transcript,
+    asks_business_info_question,
     asks_for_time_list,
     contains_clear_intent,
     extract_date_text_hint,
@@ -49,6 +51,7 @@ from voice.pipeline_transcript import (
     passes_transcript_guard,
 )
 from voice.slot_selection import (
+    invalidate_stale_offered_slots,
     is_new_availability_search_intent,
     recent_offered_slots_present,
     resolve_slot_selection,
@@ -419,6 +422,13 @@ async def run_voice_pipeline(
 
             slot_pre_attempted = False
             last_slot_resolution = None
+            if user_text and recent_offered_slots_present(offered_slots_state):
+                if invalidate_stale_offered_slots(offered_slots_state, user_text):
+                    logger.info(
+                        "[CALL_DIAG] stale_offered_slots_cleared commit_id=%s transcript=%s",
+                        cid,
+                        user_text[:120],
+                    )
             explicit_datetime_request = bool(
                 extract_date_text_hint(user_text or "") and extract_time_hint(user_text or "")
             )
@@ -582,6 +592,8 @@ async def run_voice_pipeline(
 
             history.append({"role": "user", "content": user_text})
             _record_spoken("user", user_text)
+            if asks_business_info_question(user_text):
+                history.append({"role": "system", "content": COMPOUND_QUESTION_REMINDER})
             if len(history) > MAX_HISTORY + 2:
                 history[2 : 2 + len(history) - MAX_HISTORY - 2] = []
 
@@ -633,14 +645,16 @@ async def run_voice_pipeline(
                 if fast_tool_name:
                     logger.info("[CALL_DIAG] tool_direct_dispatch tool=%s", fast_tool_name)
                     fast_result = await tool_exec(fast_tool_name, fast_tool_args)
-                    templated = template_from_tool_result(
-                        fast_tool_name,
-                        fast_result,
-                        requested_date=fast_date,
-                        requested_time=fast_time,
-                        voice_session=config.get("voice_session"),
-                        list_exact_times=asks_for_time_list(user_text),
-                    )
+                    templated = None
+                    if not asks_business_info_question(user_text):
+                        templated = template_from_tool_result(
+                            fast_tool_name,
+                            fast_result,
+                            requested_date=fast_date,
+                            requested_time=fast_time,
+                            voice_session=config.get("voice_session"),
+                            list_exact_times=asks_for_time_list(user_text),
+                        )
                     if templated:
                         logger.info("[CALL_DIAG] template_response_used type=%s", fast_tool_name)
                         history.append({"role": "assistant", "content": templated})

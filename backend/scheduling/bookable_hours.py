@@ -202,11 +202,19 @@ def apply_bookable_window_to_range(
 
     Returns (range_data, error_code). error_code is 'closed' or 'no_hours' when unavailable.
     """
-    _ = timezone_name  # reserved: windows are already local-naive / ISO from parser
     try:
         anchor = datetime.fromisoformat(range_data["timeMin"].replace("Z", "+00:00"))
     except (ValueError, TypeError, KeyError):
         return range_data, None
+
+    tzinfo = anchor.tzinfo
+    if tzinfo is None and timezone_name:
+        try:
+            from zoneinfo import ZoneInfo
+
+            tzinfo = ZoneInfo(timezone_name)
+        except Exception:
+            tzinfo = None
 
     local_day = anchor.date()
     window = day_window(bookable_hours, local_day, closed_dates=closed_dates)
@@ -226,10 +234,10 @@ def apply_bookable_window_to_range(
             start_dt, end_dt = clipped
         else:
             start_dt, end_dt = day_start, day_end
-        # Preserve timezone awareness from original parse when present.
-        if anchor.tzinfo is not None:
-            start_dt = start_dt.replace(tzinfo=anchor.tzinfo)
-            end_dt = end_dt.replace(tzinfo=anchor.tzinfo)
+        # Google Calendar freeBusy requires RFC3339 offsets on timeMin/timeMax.
+        if tzinfo is not None:
+            start_dt = start_dt.replace(tzinfo=tzinfo)
+            end_dt = end_dt.replace(tzinfo=tzinfo)
         return {"timeMin": start_dt.isoformat(), "timeMax": end_dt.isoformat()}, None
 
     # Exact / explicit time windows: keep requested start if it is inside hours.
@@ -241,9 +249,9 @@ def apply_bookable_window_to_range(
         closed_dates=closed_dates,
     ):
         start_dt, end_dt = day_start, day_end
-        if anchor.tzinfo is not None:
-            start_dt = start_dt.replace(tzinfo=anchor.tzinfo)
-            end_dt = end_dt.replace(tzinfo=anchor.tzinfo)
+        if tzinfo is not None:
+            start_dt = start_dt.replace(tzinfo=tzinfo)
+            end_dt = end_dt.replace(tzinfo=tzinfo)
         return {"timeMin": start_dt.isoformat(), "timeMax": end_dt.isoformat()}, "outside_hours"
     return range_data, None
 

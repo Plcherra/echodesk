@@ -164,6 +164,36 @@ def _availability_reply_bucket_first(day_text: str, slots: list[str], periods_no
     return f"What time works for you? I found {slots_sentence(slots)} for {day_text}."
 
 
+_CLOCK_TIME_IN_LABEL_RE = re.compile(
+    r"\s+(?:at\s+)?\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)\b.*$",
+    re.IGNORECASE,
+)
+
+
+def clean_spoken_date_label(day_text: str, slots: list[str] | None = None) -> str:
+    """Return a date-only label. Never keep a clock time in a daypart phrase."""
+    raw = " ".join((day_text or "").split())
+    cleaned = _CLOCK_TIME_IN_LABEL_RE.sub("", raw).strip(" ,")
+    cleaned = re.sub(r"T\d{2}:\d{2}.*$", "", cleaned).strip(" ,")
+    iso_only = bool(re.fullmatch(r"\d{4}-\d{2}-\d{2}", cleaned or ""))
+    if cleaned and cleaned.lower() != "that day" and not iso_only:
+        return cleaned
+    for slot in slots or []:
+        try:
+            dt = datetime.fromisoformat(str(slot).replace("Z", "+00:00"))
+        except (ValueError, TypeError):
+            continue
+        suffix = "th"
+        if dt.day % 10 == 1 and dt.day != 11:
+            suffix = "st"
+        elif dt.day % 10 == 2 and dt.day != 12:
+            suffix = "nd"
+        elif dt.day % 10 == 3 and dt.day != 13:
+            suffix = "rd"
+        return f"{dt.strftime('%A')}, {dt.strftime('%B')} {dt.day}{suffix}"
+    return cleaned
+
+
 def daypart_narrowing_reply(daypart: str, offered_slots_state: dict[str, Any]) -> Optional[str]:
     """Caller narrowed the just-offered availability to a daypart (e.g. said "mornings").
 
@@ -191,7 +221,10 @@ def daypart_narrowing_reply(daypart: str, offered_slots_state: dict[str, Any]) -
 
     day_text = ""
     if isinstance(offered_slots_state, dict):
-        day_text = (offered_slots_state.get("last_date_text") or "").strip()
+        day_text = clean_spoken_date_label(
+            offered_slots_state.get("last_date_text") or "",
+            slots,
+        )
 
     if in_bucket:
         in_bucket.sort()

@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from scheduling.bookable_hours import slot_within_bookable_hours
-from ._parsing import get_free_slots, parse_iso_datetime_or_natural
+from ._parsing import get_free_slots, parse_iso_datetime_or_natural, to_rfc3339
 from telnyx import sms as telnyx_sms
 from telnyx.sms_customer_identity import apply_sms_template_vars, fetch_customer_sms_display_name
 from telnyx.sms_delivery_registry import is_us_toll_free_e164
@@ -496,8 +496,8 @@ def handle_create_appointment(
     except (ValueError, TypeError):
         return {"success": False, "error": "date_parse_failed", "message": "I couldn't understand the date/time. What day and time works for you?"}
 
-    start_iso = start_d.isoformat()
-    end_iso = end_d.isoformat()
+    start_iso = to_rfc3339(start_d, timezone)
+    end_iso = to_rfc3339(end_d, timezone)
     if bookable_hours is not None and not slot_within_bookable_hours(
         start_iso,
         bookable_hours,
@@ -572,18 +572,20 @@ def handle_create_appointment(
     if busy:
         day_start = start_d.replace(hour=0, minute=0, second=0, microsecond=0)
         day_end = day_start + timedelta(days=1)
+        day_min = to_rfc3339(day_start, timezone)
+        day_max = to_rfc3339(day_end, timezone)
         day_fb = service.freebusy().query(
             body={
-                "timeMin": day_start.isoformat(),
-                "timeMax": day_end.isoformat(),
+                "timeMin": day_min,
+                "timeMax": day_max,
                 "items": [{"id": calendar_id}],
             }
         ).execute()
         day_busy = day_fb.get("calendars", {}).get(calendar_id, {}).get("busy") or []
         suggested = get_free_slots(
             busy=day_busy,
-            time_min=day_start.isoformat(),
-            time_max=day_end.isoformat(),
+            time_min=day_min,
+            time_max=day_max,
             slot_minutes=duration_minutes,
         )[:5]
         return {
@@ -615,19 +617,21 @@ def handle_create_appointment(
         if is_conflict:
             day_start = start_d.replace(hour=0, minute=0, second=0, microsecond=0)
             day_end = day_start + timedelta(days=1)
+            day_min = to_rfc3339(day_start, timezone)
+            day_max = to_rfc3339(day_end, timezone)
             try:
                 day_fb = service.freebusy().query(
                     body={
-                        "timeMin": day_start.isoformat(),
-                        "timeMax": day_end.isoformat(),
+                        "timeMin": day_min,
+                        "timeMax": day_max,
                         "items": [{"id": calendar_id}],
                     }
                 ).execute()
                 day_busy = day_fb.get("calendars", {}).get(calendar_id, {}).get("busy") or []
                 suggested = get_free_slots(
                     busy=day_busy,
-                    time_min=day_start.isoformat(),
-                    time_max=day_end.isoformat(),
+                    time_min=day_min,
+                    time_max=day_max,
                     slot_minutes=duration_minutes,
                 )[:5]
             except Exception:
@@ -954,18 +958,20 @@ def handle_reschedule(
         if "Conflict" in msg or "409" in msg or "not found" in msg.lower():
             range_data, _parse_mode = parse_datetime_range_fn(new_start, timezone=timezone)
             if range_data:
+                range_min = to_rfc3339(range_data["timeMin"], timezone)
+                range_max = to_rfc3339(range_data["timeMax"], timezone)
                 freebusy_res = service.freebusy().query(
                     body={
-                        "timeMin": range_data["timeMin"],
-                        "timeMax": range_data["timeMax"],
+                        "timeMin": range_min,
+                        "timeMax": range_max,
                         "items": [{"id": calendar_id}],
                     }
                 ).execute()
                 busy = freebusy_res.get("calendars", {}).get(calendar_id, {}).get("busy") or []
                 suggested = get_free_slots(
                     busy=busy,
-                    time_min=range_data["timeMin"],
-                    time_max=range_data["timeMax"],
+                    time_min=range_min,
+                    time_max=range_max,
                     slot_minutes=duration_minutes,
                 )[:5]
                 return {

@@ -151,7 +151,7 @@ async def chat_with_tools(
                     "messages": [_format_message(m) for m in history],
                     "tools": tools,
                     "tool_choice": "auto",
-                    "max_tokens": 150,
+                    "max_tokens": 220,
                     "temperature": 0.3,
                 },
             )

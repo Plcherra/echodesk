@@ -1,8 +1,57 @@
 from __future__ import annotations
 
+import re
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from utils.natural_datetime import parse_natural_datetime
+
+_DATE_ONLY_ISO_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_EXPLICIT_TIME_RE = re.compile(
+    r"(\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b)|(\b\d{1,2}:\d{2}\b)|(\bat\s+\d{1,2}\b)|(\bnoon\b)|(\bmidnight\b)",
+    re.IGNORECASE,
+)
+_DAYPART_RE = re.compile(r"\b(morning|afternoon|evening)s?\b", re.IGNORECASE)
+
+
+def ensure_aware_datetime(dt: datetime, timezone: str) -> datetime:
+    """Attach the receptionist IANA zone to naive datetimes."""
+    if dt.tzinfo is not None:
+        return dt
+    return dt.replace(tzinfo=ZoneInfo(timezone))
+
+
+def to_rfc3339(value: str | datetime, timezone: str) -> str:
+    """Return an RFC3339 timestamp with offset for Google Calendar APIs."""
+    if isinstance(value, datetime):
+        return ensure_aware_datetime(value, timezone).isoformat()
+    raw = (value or "").strip()
+    if not raw:
+        return raw
+    dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    return ensure_aware_datetime(dt, timezone).isoformat()
+
+
+def is_date_only_iso(value: str) -> bool:
+    return bool(_DATE_ONLY_ISO_RE.match((value or "").strip()))
+
+
+def has_explicit_clock_time(value: str) -> bool:
+    return bool(_EXPLICIT_TIME_RE.search(value or ""))
+
+
+def has_daypart(value: str) -> bool:
+    return bool(_DAYPART_RE.search(value or ""))
+
+
+def select_availability_parse_input(date_text: str | None, start_date: str | None) -> str:
+    """Prefer spoken date_text when start_date is a date-only ISO that would drop time/daypart."""
+    spoken = (date_text or "").strip()
+    normalized = (start_date or "").strip()
+    if spoken and normalized and is_date_only_iso(normalized):
+        if has_explicit_clock_time(spoken) or has_daypart(spoken):
+            return spoken
+    return normalized or spoken
 
 
 def parse_datetime_range(
@@ -24,7 +73,7 @@ def parse_datetime_range(
 
     # First, try ISO.
     try:
-        d = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        d = ensure_aware_datetime(datetime.fromisoformat(raw.replace("Z", "+00:00")), timezone)
         time_min = d.isoformat()
         time_max = (d + timedelta(days=1)).isoformat()
         mode = "exact_time_window" if ("T" in raw or ":" in raw or " " in raw) else "full_day"
@@ -36,7 +85,7 @@ def parse_datetime_range(
     if not parsed:
         return None, "invalid"
 
-    d = parsed.dt
+    d = ensure_aware_datetime(parsed.dt, timezone)
     t = raw.lower()
     period = None
     if "morning" in t:
@@ -75,10 +124,12 @@ def parse_iso_datetime_or_natural(date_str: str, *, timezone: str) -> datetime |
     if not raw:
         return None
     try:
-        return datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        return ensure_aware_datetime(datetime.fromisoformat(raw.replace("Z", "+00:00")), timezone)
     except (ValueError, TypeError):
         parsed = parse_natural_datetime(raw, timezone=timezone)
-        return parsed.dt if parsed else None
+        if not parsed:
+            return None
+        return ensure_aware_datetime(parsed.dt, timezone)
 
 
 def get_free_slots(
