@@ -52,6 +52,7 @@ from voice.slot_selection import (
     is_new_availability_search_intent,
     recent_offered_slots_present,
     resolve_slot_selection,
+    utterance_blocks_immediate_booking,
 )
 from voice.tool_dispatch import (
     CALENDAR_TOOL_NAMES,
@@ -68,6 +69,27 @@ from voice.tts_facade import (
 from voice.trace import mark_voice_event
 
 logger = logging.getLogger(__name__)
+
+# Calls that already played recording consent + greeting. A Telnyx stream reconnect
+# must not replay startup audio or the caller hears the opening from scratch.
+_startup_audio_played_calls: set[str] = set()
+
+
+def startup_audio_already_played(call_control_id: str | None) -> bool:
+    cid = (call_control_id or "").strip()
+    return bool(cid) and cid in _startup_audio_played_calls
+
+
+def mark_startup_audio_played(call_control_id: str | None) -> None:
+    cid = (call_control_id or "").strip()
+    if cid:
+        _startup_audio_played_calls.add(cid)
+
+
+def clear_startup_audio_played(call_control_id: str | None) -> None:
+    cid = (call_control_id or "").strip()
+    if cid:
+        _startup_audio_played_calls.discard(cid)
 
 __all__ = [
     "run_voice_pipeline",
@@ -446,6 +468,7 @@ async def run_voice_pipeline(
                 and not last_slot_resolution.ok
                 and not last_slot_resolution.ambiguous
                 and requested_time_hint
+                and not utterance_blocks_immediate_booking(user_text or "")
             ):
                 reply = unavailable_requested_time_reply(requested_time_hint, offered_slots_state)
                 history.append({"role": "user", "content": user_text})
@@ -942,22 +965,39 @@ async def run_voice_pipeline(
     )
     mark_voice_event(config.get("call_control_id"), "deepgram_connected")
 
-    await _send_startup_audio(
-        config,
-        on_audio,
-        on_error,
-        tts_failure_logged,
-        greeting_prewarm=greeting_prewarm,
-    )
+    call_control_id = str(config.get("call_control_id") or "")
+    if startup_audio_already_played(call_control_id):
+        logger.info(
+            "[voice/stream] skipping startup greeting on reconnect call_control_id=%s",
+            call_control_id,
+        )
+        mark_voice_event(call_control_id, "startup_audio_skipped_reconnect")
+    else:
+        await _send_startup_audio(
+            config,
+            on_audio,
+            on_error,
+            tts_failure_logged,
+            greeting_prewarm=greeting_prewarm,
+        )
+        mark_startup_audio_played(call_control_id)
     if settings.tts_warm_common_phrases:
         asyncio.create_task(warm_tts_phrase_cache(config))
 
     def send_audio(chunk: bytes) -> None:
-        if dg_ws:
+        if not dg_ws:
+            return
+
+        async def _send_chunk() -> None:
             try:
-                asyncio.create_task(dg_ws.send(chunk))
+                await dg_ws.send(chunk)
             except Exception:
                 pass
+
+        try:
+            asyncio.create_task(_send_chunk())
+        except Exception:
+            pass
 
     async def stop() -> None:
         leftover = " ".join(transcript_buffer).strip()
@@ -977,6 +1017,9 @@ async def run_voice_pipeline(
             grok_task.cancel()
         if dg_task and not dg_task.done():
             dg_task.cancel()
+        keepalive_task = getattr(dg_ws, "_echodesk_keepalive_task", None) if dg_ws else None
+        if keepalive_task and not keepalive_task.done():
+            keepalive_task.cancel()
         if dg_ws:
             asyncio.create_task(dg_ws.close())
         transcript = assemble_call_transcript(

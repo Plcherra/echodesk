@@ -15,6 +15,7 @@ from voice.slot_selection import (
     SlotResolution,
     is_new_availability_search_intent,
     resolve_slot_selection,
+    utterance_blocks_immediate_booking,
 )
 
 logger = logging.getLogger(__name__)
@@ -42,6 +43,19 @@ def resolve_calendar_fast_path(
     fast_tool_name = None
     fast_tool_args: dict[str, Any] = {}
     slot_fast = False
+
+    if utterance_blocks_immediate_booking(user_text):
+        logger.info(
+            "[CALL_DIAG] slot_selection_fallback_to_llm reason=qualified_or_question transcript=%s",
+            user_text[:120],
+        )
+        return CalendarFastPathDecision(
+            fast_tool_name=None,
+            fast_tool_args={},
+            fast_date=fast_date,
+            fast_time=fast_time,
+            slot_fast=False,
+        )
 
     sr_pre = last_slot_resolution
     if slot_pre_attempted and sr_pre and sr_pre.ok and sr_pre.slot_iso:

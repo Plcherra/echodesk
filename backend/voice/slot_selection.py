@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Optional
 
+from voice.pipeline_transcript import extract_date_text_hint
+
 
 @dataclass
 class SlotResolution:
@@ -54,12 +56,146 @@ _ORDINAL_WORDS = {
     "4th": 3,
 }
 
+_WEEKDAYS = (
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday",
+    "sunday",
+)
+_MONTHS = (
+    "january",
+    "february",
+    "march",
+    "april",
+    "may",
+    "june",
+    "july",
+    "august",
+    "september",
+    "october",
+    "november",
+    "december",
+)
+_SPELLED_DAY_NUMBERS = {
+    "first": 1,
+    "second": 2,
+    "third": 3,
+    "fourth": 4,
+    "fifth": 5,
+    "sixth": 6,
+    "seventh": 7,
+    "eighth": 8,
+    "ninth": 9,
+    "tenth": 10,
+    "eleventh": 11,
+    "twelfth": 12,
+    "thirteenth": 13,
+    "fourteenth": 14,
+    "fifteenth": 15,
+    "sixteenth": 16,
+    "seventeenth": 17,
+    "eighteenth": 18,
+    "nineteenth": 19,
+    "twentieth": 20,
+    "twenty first": 21,
+    "twenty second": 22,
+    "twenty third": 23,
+    "twenty fourth": 24,
+    "twenty fifth": 25,
+    "twenty sixth": 26,
+    "twenty seventh": 27,
+    "twenty eighth": 28,
+    "twenty ninth": 29,
+    "thirtieth": 30,
+    "thirty first": 31,
+}
+
+# Extra caller asks that must not be treated as a clean booking confirmation.
+_BOOKING_BLOCK_PHRASES = (
+    "how much",
+    "how many",
+    "what is",
+    "what's",
+    "whats",
+    "where is",
+    "where's",
+    "wheres",
+    "do you",
+    "did you",
+    "walk in",
+    "walk-in",
+    "walkins",
+    "walk ins",
+    "refund",
+    "refunds",
+    "price",
+    "prices",
+    "pricing",
+    "hours",
+    "address",
+    "forget",
+    "instead",
+    "move it",
+    "reschedule",
+    "change it",
+)
+
 
 def _normalize(text: str) -> str:
     s = (text or "").strip().lower()
     s = re.sub(r"[?!.,;:]+", "", s)
     s = re.sub(r"\s+", " ", s).strip()
     return s
+
+
+def utterance_blocks_immediate_booking(text: str) -> bool:
+    """True when the caller qualified a reply or asked something besides confirming a slot."""
+    raw = text or ""
+    if "?" in raw:
+        return True
+    norm = _normalize(raw)
+    if not norm:
+        return False
+    if re.search(r"\bbut\b", norm):
+        return True
+    return any(phrase in norm for phrase in _BOOKING_BLOCK_PHRASES)
+
+
+def _spoken_day_number(hint: str) -> Optional[int]:
+    norm = (hint or "").replace("-", " ")
+    numeric = re.search(r"\b([1-9]|[12]\d|3[01])(?:st|nd|rd|th)?\b", norm)
+    if numeric:
+        return int(numeric.group(1))
+    for spoken, day in sorted(_SPELLED_DAY_NUMBERS.items(), key=lambda kv: -len(kv[0])):
+        if re.search(rf"\b{re.escape(spoken)}\b", norm):
+            return day
+    return None
+
+
+def slot_matches_spoken_date(text: str, slot_iso: str) -> bool:
+    """False when the caller named a different day than this offered slot."""
+    hint = extract_date_text_hint(text)
+    if not hint:
+        return True
+    dt = _parse_slot_dt(slot_iso)
+    if dt is None:
+        return True
+    hint_norm = hint.lower().replace("-", " ")
+    weekday = dt.strftime("%A").lower()
+    mentioned_weekdays = [day for day in _WEEKDAYS if re.search(rf"\b{day}\b", hint_norm)]
+    if mentioned_weekdays and weekday not in mentioned_weekdays:
+        return False
+    mentioned_months = [month for month in _MONTHS if re.search(rf"\b{month}\b", hint_norm)]
+    slot_month = dt.strftime("%B").lower()
+    if mentioned_months and slot_month not in mentioned_months:
+        return False
+    spoken_day = _spoken_day_number(hint_norm)
+    if spoken_day is not None and spoken_day != dt.day:
+        return False
+    return True
 
 
 def is_new_availability_search_intent(text: str) -> bool:
@@ -163,6 +299,10 @@ def resolve_slot_selection(
     if not parsed_slots:
         return SlotResolution(False, None, "none", ambiguous=False)
 
+    parsed_slots = [(s, dt) for s, dt in parsed_slots if slot_matches_spoken_date(text, s)]
+    if not parsed_slots:
+        return SlotResolution(False, None, "none", ambiguous=False)
+
     norm = _normalize(text)
 
     # Daypart: "book me for the morning" → first offered slot in that window (chronological)
@@ -177,8 +317,8 @@ def resolve_slot_selection(
             return SlotResolution(True, in_bucket[0][0], "daypart_bucket", ambiguous=False)
         return SlotResolution(False, None, "none", ambiguous=False)
 
-    # Single slot + affirmation
-    if len(parsed_slots) == 1:
+    # Single slot + affirmation. Qualified replies ("yeah, but how much...") are not confirmation.
+    if len(parsed_slots) == 1 and not utterance_blocks_immediate_booking(text):
         if any(
             k in norm
             for k in (

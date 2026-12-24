@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 
 from google.oauth2.credentials import Credentials
@@ -161,7 +162,7 @@ def _resolve_staff_calendar_id(
     return fallback
 
 
-async def handle_calendar_request(body: dict) -> dict:
+def handle_calendar_request_sync(body: dict) -> dict:
     """Handle POST /api/voice/calendar. Returns dict for JSON response."""
     from fastapi import HTTPException
 
@@ -259,6 +260,11 @@ async def handle_calendar_request(body: dict) -> dict:
             }
         logger.exception("Calendar error: %s", action)
         return {"success": False, "error": "calendar_error", "message": "Calendar request failed."}
+
+
+async def handle_calendar_request(body: dict) -> dict:
+    """Run blocking Google/Supabase/SMS work off the event loop so live audio keeps flowing."""
+    return await asyncio.to_thread(handle_calendar_request_sync, body)
 
 
 def _check_service_first_guard(supabase, receptionist_id: str, params: dict) -> dict | None:
