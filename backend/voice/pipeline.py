@@ -35,7 +35,9 @@ from voice.pipeline_templates import (
     template_from_tool_result,
     unavailable_requested_time_reply,
 )
+from supabase_client import create_service_role_client
 from voice.pipeline_transcript import (
+    assemble_call_transcript,
     asks_for_time_list,
     contains_clear_intent,
     extract_date_text_hint,
@@ -101,6 +103,33 @@ def _last_assistant_text(history: list[dict[str, Any]]) -> str:
             if content:
                 return content
     return ""
+
+
+async def persist_call_log_transcript(call_control_id: str, transcript: str) -> None:
+    """Write the assembled call transcript onto call_logs.transcript."""
+    ccid = (call_control_id or "").strip()
+    text = (transcript or "").strip()
+    if not ccid or not text:
+        return
+    try:
+        supabase = create_service_role_client()
+        await asyncio.to_thread(
+            lambda: supabase.table("call_logs")
+            .update({"transcript": text})
+            .eq("call_control_id", ccid)
+            .execute()
+        )
+        logger.info(
+            "[voice/stream] call_logs.transcript saved call_control_id=%s chars=%d",
+            ccid,
+            len(text),
+        )
+    except Exception as e:
+        logger.warning(
+            "[voice/stream] failed to save call_logs.transcript call_control_id=%s: %s",
+            ccid,
+            e,
+        )
 
 
 async def _maybe_mark_consent_played(config: dict[str, Any]) -> None:
@@ -217,7 +246,7 @@ async def run_voice_pipeline(
     config: dict[str, Any],
     on_audio: Callable[[bytes], Awaitable[None]],
     on_error: Optional[Callable[[Exception], None]] = None,
-) -> tuple[Callable[[bytes], None], Callable[[], None]]:
+) -> tuple[Callable[[bytes], None], Callable[[], Awaitable[None]]]:
     """
     Run the voice pipeline. Returns (send_audio, stop).
     send_audio(chunk) sends audio to Deepgram.
@@ -231,8 +260,17 @@ async def run_voice_pipeline(
     history: list[dict[str, Any]] = [
         {"role": "system", "content": system_content},
     ]
+    spoken_turns: list[tuple[str, str]] = []
+    if config.get("consent_phrase"):
+        spoken_turns.append(("assistant", str(config.get("consent_phrase"))))
     if config.get("greeting"):
         history.append({"role": "assistant", "content": config["greeting"]})
+        spoken_turns.append(("assistant", str(config.get("greeting"))))
+
+    def _record_spoken(role: str, content: str) -> None:
+        text = (content or "").strip()
+        if role in {"user", "assistant"} and text:
+            spoken_turns.append((role, text))
 
     transcript_buffer: list[str] = []
     is_processing = False
@@ -313,6 +351,8 @@ async def run_voice_pipeline(
                 fr = deterministic_farewell_reply(user_text)
                 history.append({"role": "user", "content": user_text})
                 history.append({"role": "assistant", "content": fr})
+                _record_spoken("user", user_text)
+                _record_spoken("assistant", fr)
                 logger.info(
                     "[turn] TTS started commit_id=%s response_len=%d (farewell)",
                     cid,
@@ -332,6 +372,8 @@ async def run_voice_pipeline(
             if identity_reply:
                 history.append({"role": "user", "content": user_text})
                 history.append({"role": "assistant", "content": identity_reply})
+                _record_spoken("user", user_text)
+                _record_spoken("assistant", identity_reply)
                 logger.info(
                     "[turn] TTS started commit_id=%s response_len=%d (identity_deterministic)",
                     cid,
@@ -408,6 +450,8 @@ async def run_voice_pipeline(
                 reply = unavailable_requested_time_reply(requested_time_hint, offered_slots_state)
                 history.append({"role": "user", "content": user_text})
                 history.append({"role": "assistant", "content": reply})
+                _record_spoken("user", user_text)
+                _record_spoken("assistant", reply)
                 logger.info(
                     "[CALL_DIAG] unavailable_requested_time_reply commit_id=%s requested_time=%s",
                     cid,
@@ -457,6 +501,8 @@ async def run_voice_pipeline(
             if dpb:
                 history.append({"role": "user", "content": user_text})
                 history.append({"role": "assistant", "content": dpb})
+                _record_spoken("user", user_text)
+                _record_spoken("assistant", dpb)
                 logger.info(
                     "[turn] TTS started commit_id=%s response_len=%d (post_booking_deterministic)",
                     cid,
@@ -483,6 +529,8 @@ async def run_voice_pipeline(
             if deterministic.reply:
                 history.append({"role": "user", "content": user_text})
                 history.append({"role": "assistant", "content": deterministic.reply})
+                _record_spoken("user", user_text)
+                _record_spoken("assistant", deterministic.reply)
                 logger.info(
                     "[turn] TTS started commit_id=%s response_len=%d (deterministic_%s)",
                     cid,
@@ -510,6 +558,7 @@ async def run_voice_pipeline(
             logger.info("[BOOKING_LATENCY] turn_start t=%.3f", t_turn_start)
 
             history.append({"role": "user", "content": user_text})
+            _record_spoken("user", user_text)
             if len(history) > MAX_HISTORY + 2:
                 history[2 : 2 + len(history) - MAX_HISTORY - 2] = []
 
@@ -572,6 +621,7 @@ async def run_voice_pipeline(
                     if templated:
                         logger.info("[CALL_DIAG] template_response_used type=%s", fast_tool_name)
                         history.append({"role": "assistant", "content": templated})
+                        _record_spoken("assistant", templated)
                         logger.info(
                             "[turn] TTS started commit_id=%s response_len=%d",
                             cid,
@@ -622,6 +672,7 @@ async def run_voice_pipeline(
                 )
 
             history.append({"role": "assistant", "content": response})
+            _record_spoken("assistant", response)
             if use_calendar and offered_slots_state:
                 log_availability_guard(response, offered_slots_state)
             logger.info(
@@ -645,6 +696,7 @@ async def run_voice_pipeline(
             if on_error:
                 on_error(err)
             apology = "I'm sorry, I didn't catch that. Could you repeat that?"
+            _record_spoken("assistant", apology)
             logger.info(
                 "[turn] TTS started commit_id=%s response_len=%d (error_apology)",
                 cid,
@@ -674,10 +726,6 @@ async def run_voice_pipeline(
         """Schedule Grok after debounce. Only one response per user turn."""
         nonlocal debounce_task, turn_complete_transcript, turn_complete_confidence, grok_task, commit_seq
 
-        if debounce_task and not debounce_task.done():
-            debounce_task.cancel()
-            debounce_task = None
-
         full_transcript = " ".join(transcript_buffer).strip()
         confidence = alts[0].get("confidence") if alts else None
 
@@ -689,9 +737,22 @@ async def run_voice_pipeline(
         )
 
         if not full_transcript:
+            # speech_final already committed this turn and cleared the buffer.
+            # A later Deepgram UtteranceEnd must not cancel the pending debounce.
+            if debounce_task and not debounce_task.done():
+                logger.debug(
+                    "[TURN_GUARD] duplicate_end_ignored trigger_source=%s commit_id=%s",
+                    trigger_source,
+                    active_debounce_commit_id[0],
+                )
+                return
             logger.debug("[turn] Trigger skipped: empty transcript")
             transcript_buffer.clear()
             return
+
+        if debounce_task and not debounce_task.done():
+            debounce_task.cancel()
+            debounce_task = None
 
         if is_incomplete_transcript(full_transcript) and not contains_clear_intent(full_transcript):
             logger.info("[TURN_GUARD] incomplete_transcript_wait transcript=%s", full_transcript[:80])
@@ -898,7 +959,16 @@ async def run_voice_pipeline(
             except Exception:
                 pass
 
-    def stop() -> None:
+    async def stop() -> None:
+        leftover = " ".join(transcript_buffer).strip()
+        if leftover:
+            _record_spoken("user", leftover)
+        elif last_rich_transcript:
+            already_recorded = any(
+                role == "user" and text == last_rich_transcript for role, text in spoken_turns
+            )
+            if not already_recorded:
+                _record_spoken("user", last_rich_transcript)
         if greeting_prewarm and not greeting_prewarm.done():
             greeting_prewarm.cancel()
         if debounce_task and not debounce_task.done():
@@ -909,5 +979,10 @@ async def run_voice_pipeline(
             dg_task.cancel()
         if dg_ws:
             asyncio.create_task(dg_ws.close())
+        transcript = assemble_call_transcript(
+            spoken_turns,
+            assistant_name=str(config.get("assistant_identity") or "Assistant"),
+        )
+        await persist_call_log_transcript(str(config.get("call_control_id") or ""), transcript)
 
     return send_audio, stop

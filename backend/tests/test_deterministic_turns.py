@@ -105,6 +105,26 @@ def test_greeting_with_time_still_routes_to_calendar():
     assert result.tool_name is None
 
 
+def test_spelled_out_month_day_does_not_clarify_time_without_date():
+    result = _resolve(
+        "Hey there. I'm calling to book an appointment. I'm recording this call for my notes. "
+        "Do you have Monday, December twenty eighth at 10 AM available?",
+        use_calendar=True,
+    )
+
+    assert result.reason != "clarify_time_without_date"
+    assert result.reply != "Sure — which day should I check for 10 am?"
+
+
+def test_hyphenated_ordinal_date_does_not_clarify_time_without_date():
+    result = _resolve(
+        "Do you have December twenty-first at 10 AM available?",
+        use_calendar=True,
+    )
+
+    assert result.reason != "clarify_time_without_date"
+
+
 def test_daypart_narrowing_keeps_day_context_without_llm():
     # Regression: after offering "morning and afternoon" for tomorrow, saying "mornings"
     # must list the morning times for tomorrow — not re-ask for a specific day.

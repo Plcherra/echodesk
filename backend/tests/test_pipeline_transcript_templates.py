@@ -151,6 +151,45 @@ def test_template_check_availability_full_openings_asks_for_time():
     assert "morning and afternoon" not in out.lower()
 
 
+@pytest.mark.parametrize(
+    "text,expected_substr",
+    [
+        ("Do you have Monday, December twenty eighth at 10 AM available?", "december twenty eighth"),
+        ("December twenty-first at 10 AM", "december twenty first"),
+        ("the first at 9 AM", "the first"),
+        ("Monday December 28th at 10am", "monday december 28th"),
+        ("next Friday please", "friday"),
+        ("the 3rd at 2 pm", "3rd"),
+    ],
+)
+def test_extract_date_text_hint_recognizes_spoken_dates(text: str, expected_substr: str):
+    hint = pipeline_transcript.extract_date_text_hint(text)
+    assert hint is not None
+    assert expected_substr in hint
+
+
+def test_extract_date_text_hint_ignores_slot_ordinals_and_bare_times():
+    assert pipeline_transcript.extract_date_text_hint("the first one") is None
+    assert pipeline_transcript.extract_date_text_hint("do you have 9 AM") is None
+    assert pipeline_transcript.extract_date_text_hint("may I book 10 AM") is None
+
+
+def test_assemble_call_transcript_formats_spoken_turns():
+    text = pipeline_transcript.assemble_call_transcript(
+        [
+            ("assistant", "Hello, thanks for calling."),
+            ("user", "Do you have Monday December twenty eighth at 10 AM?"),
+            ("assistant", "Sure — which day should I check for 10 am?"),
+        ],
+        assistant_name="Alex",
+    )
+    assert text.splitlines() == [
+        "Alex: Hello, thanks for calling.",
+        "Caller: Do you have Monday December twenty eighth at 10 AM?",
+        "Alex: Sure — which day should I check for 10 am?",
+    ]
+
+
 def test_daypart_preference_is_whitelisted_and_clear_intent():
     for text in ("afternoons", "mornings", "in the afternoon", "evening"):
         assert pipeline_transcript.is_whitelisted_short_utterance(text) is True

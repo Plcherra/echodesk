@@ -77,7 +77,7 @@ async def test_pipeline_stop_handles_missing_grok_task(monkeypatch) -> None:
         on_audio=lambda _chunk: None,
     )
 
-    stop()
+    await stop()
     await asyncio.sleep(0)
 
     assert receive_task.cancelled()
