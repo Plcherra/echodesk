@@ -264,6 +264,8 @@ async def handle_voice_stream_connection(ws: WebSocket) -> None:
         if call_sid and active_by_call_sid.get(call_sid) == ws:
             active_by_call_sid.pop(call_sid, None)
         if pipeline_stop:
-            pipeline_stop()
+            stop_result = pipeline_stop()
+            if asyncio.iscoroutine(stop_result):
+                await stop_result
         if call_sid:
             mark_voice_event(call_sid, "websocket_disconnected")

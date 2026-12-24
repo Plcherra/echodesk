@@ -198,13 +198,127 @@ def contains_clear_intent(text: str) -> bool:
     return any(h in norm for h in INTENT_HINTS)
 
 
-def extract_date_text_hint(text: str) -> Optional[str]:
+_WEEKDAYS = (
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday",
+    "sunday",
+)
+_MONTHS = (
+    "january",
+    "february",
+    "march",
+    "april",
+    "may",
+    "june",
+    "july",
+    "august",
+    "september",
+    "october",
+    "november",
+    "december",
+)
+_ORDINAL_ONES = (
+    "first",
+    "second",
+    "third",
+    "fourth",
+    "fifth",
+    "sixth",
+    "seventh",
+    "eighth",
+    "ninth",
+)
+_SPELLED_DAY = (
+    r"(?:(?:(?:twenty|thirty)\s+)?(?:"
+    + "|".join(_ORDINAL_ONES)
+    + r")|tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|"
+    r"seventeenth|eighteenth|nineteenth|twentieth|thirtieth)"
+)
+_NUMERIC_ORDINAL_DAY = r"(?:[1-9]|[12]\d|3[01])(?:st|nd|rd|th)"
+_NUMERIC_DAY = r"(?:[1-9]|[12]\d|3[01])"
+_DAY = rf"(?:{_NUMERIC_ORDINAL_DAY}|{_SPELLED_DAY}|{_NUMERIC_DAY})"
+_WEEKDAY_RE = r"\b(?:" + "|".join(_WEEKDAYS) + r")\b"
+_MONTH_RE = r"\b(?:" + "|".join(_MONTHS) + r")\b"
+_MONTH_DAY_RE = re.compile(rf"{_MONTH_RE}(?:\s+the)?\s+{_DAY}\b")
+_WEEKDAY_MONTH_RE = re.compile(rf"{_WEEKDAY_RE}(?:\s*,)?\s+{_MONTH_RE}(?:\s+the)?(?:\s+{_DAY})?")
+_THE_DAY_RE = re.compile(rf"\bthe\s+(?:{_NUMERIC_ORDINAL_DAY}|{_SPELLED_DAY})\b(?!\s+one\b)")
+_SLASH_DATE_RE = re.compile(r"\b\d{1,2}/\d{1,2}(?:/\d{2,4})?\b")
+_IN_MONTH_RE = re.compile(rf"\b(?:in|of|for)\s+{_MONTH_RE}\b")
+
+
+def _normalize_date_text(text: str) -> str:
+    """Lowercase, drop punctuation, and split hyphenated ordinals (twenty-eighth)."""
     norm = normalize_for_whitelist(text)
+    if not norm:
+        return ""
+    norm = norm.replace("-", " ")
+    return re.sub(r"\s+", " ", norm).strip()
+
+
+def extract_date_text_hint(text: str) -> Optional[str]:
+    """Return a spoken date hint when the caller named a day, including spelled-out ordinals."""
+    norm = _normalize_date_text(text)
+    if not norm:
+        return None
     if "tomorrow" in norm:
         return "tomorrow"
     if "today" in norm:
         return "today"
+
+    for pattern in (
+        _WEEKDAY_MONTH_RE,
+        _MONTH_DAY_RE,
+        _SLASH_DATE_RE,
+        _THE_DAY_RE,
+        _IN_MONTH_RE,
+    ):
+        match = pattern.search(norm)
+        if match:
+            return match.group(0).strip(" ,")
+
+    weekday = re.search(_WEEKDAY_RE, norm)
+    if weekday:
+        return weekday.group(0)
+
+    # Bare month names except "may", which is also a modal verb ("may I book 10 AM").
+    month = re.search(r"\b(?:january|february|march|april|june|july|august|september|october|november|december)\b", norm)
+    if month:
+        return month.group(0)
+
+    # "the 28th" is handled above; keep a numeric ordinal even without "the".
+    ordinal = re.search(rf"\b{_NUMERIC_ORDINAL_DAY}\b", norm)
+    if ordinal:
+        return ordinal.group(0)
+
+    # Spelled ordinals only count as dates with a month/"the" (handled above) so
+    # slot phrases like "the first one" do not look like calendar dates.
     return None
+
+
+def assemble_call_transcript(
+    turns: list[tuple[str, str]],
+    *,
+    assistant_name: str = "Assistant",
+) -> str:
+    """Format spoken turns as a readable call transcript."""
+    speaker_assistant = (assistant_name or "Assistant").strip() or "Assistant"
+    lines: list[str] = []
+    for role, content in turns:
+        text = " ".join((content or "").split())
+        if not text:
+            continue
+        if role == "user":
+            speaker = "Caller"
+        elif role == "assistant":
+            speaker = speaker_assistant
+        else:
+            continue
+        lines.append(f"{speaker}: {text}")
+    return "\n".join(lines)
 
 
 def extract_daypart(text: str) -> Optional[str]:
