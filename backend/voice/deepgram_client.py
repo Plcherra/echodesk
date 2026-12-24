@@ -10,6 +10,10 @@ from websockets.asyncio.client import ClientConnection
 from config import settings
 
 DEEPGRAM_WS = "wss://api.deepgram.com/v1/listen"
+# Deepgram closes live sockets after ~10s with no audio or text. KeepAlive covers
+# booking/SMS stalls so the call does not drop STT and restart the greeting.
+DEEPGRAM_KEEPALIVE_INTERVAL_SEC = 5.0
+DEEPGRAM_KEEPALIVE_MESSAGE = '{"type":"KeepAlive"}'
 
 
 def parse_deepgram_message(data: str) -> Optional[dict[str, Any]]:
@@ -79,6 +83,16 @@ async def create_deepgram_live(
         close_timeout=5,
     )
 
+    async def keepalive_loop() -> None:
+        try:
+            while True:
+                await asyncio.sleep(DEEPGRAM_KEEPALIVE_INTERVAL_SEC)
+                await ws.send(DEEPGRAM_KEEPALIVE_MESSAGE)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            return
+
     async def receive_loop() -> None:
         try:
             async for msg in ws:
@@ -89,6 +103,10 @@ async def create_deepgram_live(
         except Exception as e:
             if on_error:
                 on_error(e)
+        finally:
+            keepalive_task.cancel()
 
+    keepalive_task = asyncio.create_task(keepalive_loop())
+    setattr(ws, "_echodesk_keepalive_task", keepalive_task)
     task = asyncio.create_task(receive_loop())
     return ws, task
