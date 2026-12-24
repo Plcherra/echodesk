@@ -9,6 +9,7 @@ from typing import Any, Optional
 from voice.intent_router import resolve_calendar_fast_path
 from voice.pipeline_templates import daypart_narrowing_reply
 from voice.pipeline_transcript import (
+    asks_business_info_question,
     extract_date_text_hint,
     extract_daypart,
     extract_time_hint,
@@ -17,7 +18,11 @@ from voice.pipeline_transcript import (
     is_smalltalk_greeting,
     normalize_for_whitelist,
 )
-from voice.slot_selection import SlotResolution, recent_offered_slots_present
+from voice.slot_selection import (
+    SlotResolution,
+    offered_slots_match_request_date,
+    recent_offered_slots_present,
+)
 
 
 @dataclass
@@ -142,6 +147,8 @@ def resolve_deterministic_turn(
         if (
             daypart
             and time_hint is None
+            and not asks_business_info_question(user_text)
+            and offered_slots_match_request_date(user_text, offered_slots_state)
             and not any(w in norm for w in ("book", "schedule", "reserve", "appointment"))
         ):
             reply = daypart_narrowing_reply(daypart, offered_slots_state)

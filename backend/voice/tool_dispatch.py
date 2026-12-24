@@ -8,6 +8,8 @@ import time
 from typing import Any, Awaitable, Callable, Optional
 
 from voice.calendar_tools import call_calendar_tool
+from voice.pipeline_templates import clean_spoken_date_label
+from voice.slot_selection import invalidate_stale_offered_slots
 from voice.tts_facade import generate_and_send_tts
 from voice.trace import mark_voice_event
 
@@ -108,6 +110,14 @@ def make_calendar_tool_exec(
 
             await _maybe_pre_tool_speech(name)
 
+            if name == "check_availability":
+                requested = (
+                    (normalized.get("date_text") or "").strip()
+                    or (normalized.get("start_date") or "").strip()
+                )
+                if requested:
+                    invalidate_stale_offered_slots(offered_slots_state, requested)
+
             if name == "create_appointment":
                 has_start = bool(normalized.get("start_time") or normalized.get("date_text"))
                 has_duration = bool(normalized.get("duration_minutes"))
@@ -187,9 +197,14 @@ def make_calendar_tool_exec(
                         offered_slots_state["exact_slots"] = parsed.get("exact_slots") or []
                         offered_slots_state["suggested_slots"] = parsed.get("suggested_slots") or []
                         offered_slots_state["summary_periods"] = parsed.get("summary_periods") or []
-                        dt = (normalized.get("date_text") or "").strip()
-                        if dt:
-                            offered_slots_state["last_date_text"] = dt
+                        dt = (
+                            (normalized.get("date_text") or "").strip()
+                            or (normalized.get("start_date") or "").strip()
+                        )
+                        slots = offered_slots_state.get("exact_slots") or offered_slots_state.get("suggested_slots") or []
+                        cleaned = clean_spoken_date_label(dt, slots if isinstance(slots, list) else [])
+                        if cleaned:
+                            offered_slots_state["last_date_text"] = cleaned
                 except (json.JSONDecodeError, TypeError):
                     pass
             if name == "create_appointment" and result:

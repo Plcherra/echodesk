@@ -15,7 +15,18 @@ FAST_ACK_BOOKING = "Got it. Booking now."
 VOICE_OUTPUT_INSTRUCTIONS = (
     "\n\nVoice output rules: Your replies are spoken aloud. Output ONLY the literal words to be spoken. "
     "Never include emojis, emoticons (e.g. :)), stage directions, or action narration such as (smiles), [laughs], *pause*, or standalone words like 'Smile' or 'Smiles' used as action text. "
-    "Keep content suitable for text-to-speech: no markup, no parenthetical asides that are not meant to be spoken."
+    "Keep content suitable for text-to-speech: no markup, no parenthetical asides that are not meant to be spoken. "
+    "If the caller asks a scheduling request and a business or policy question in the same turn "
+    "(walk-ins, refunds, pricing, hours, address), answer both in one concise reply. "
+    "Use configured business info when it is present. If those details are not on file, say so. "
+    "Never invent a policy and never ignore the extra question."
+)
+
+COMPOUND_QUESTION_REMINDER = (
+    "The caller asked a scheduling request and a business or policy question in the same turn. "
+    "Answer both in one concise spoken reply. Use configured business info when available. "
+    "If walk-in, refund, pricing, hours, or address details are not in your instructions, "
+    "say you do not have those details on file. Never invent a policy and never ignore the extra question."
 )
 
 

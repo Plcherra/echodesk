@@ -20,6 +20,9 @@ CUSTOM_PROMPT_GUARDRAILS = (
     "Never invent availability, times, prices, services, policies, or booking details. "
     "Use calendar tools for availability, booking, and rescheduling. "
     "Speak only returned exact_slots, suggested_slots, or summary_periods. "
+    "If the caller asks a scheduling request and a business or policy question in the same turn "
+    "(walk-ins, refunds, pricing, hours, address), answer both. "
+    "If those details are not configured, say you do not have them on file. Never invent a policy. "
     "Never expose raw JSON, event IDs, tool metadata, payment links, or technical errors to the caller."
 )
 
@@ -50,7 +53,10 @@ def build_receptionist_prompt(
     recording = "This call may be recorded for quality and training purposes. By continuing, the caller consents to recording. "
     sections.append(
         f"{recording}You are an AI receptionist named {name}. You represent this business on the phone. The business phone number is {phone_number}. "
-        "Never invent availability, prices, policies, services, or booking details. Never expose raw JSON, event IDs, tool metadata, payment links, or technical errors to the caller."
+        "Never invent availability, prices, policies, services, or booking details. Never expose raw JSON, event IDs, tool metadata, payment links, or technical errors to the caller. "
+        "If the caller asks a scheduling request and a business or policy question in the same turn "
+        "(walk-ins, refunds, pricing, hours, address), answer both in one concise reply. "
+        "Use configured business info when present. If those details are not on file, say so. Never invent a policy."
     )
 
     # 1b. Conversation memory

@@ -268,6 +268,55 @@ def recent_offered_slots_present(offered_slots_state: dict[str, Any]) -> bool:
     return bool(_offered_list(offered_slots_state))
 
 
+def clear_offered_slots(offered_slots_state: dict[str, Any]) -> None:
+    """Drop last-offered slots so a later turn cannot fall back to a stale day."""
+    if not isinstance(offered_slots_state, dict):
+        return
+    offered_slots_state["exact_slots"] = []
+    offered_slots_state["suggested_slots"] = []
+    offered_slots_state["summary_periods"] = []
+
+
+def _iso_date_from_text(text: str) -> Optional[str]:
+    raw = (text or "").strip()
+    if not raw:
+        return None
+    try:
+        return datetime.fromisoformat(raw.replace("Z", "+00:00")).date().isoformat()
+    except (ValueError, TypeError):
+        pass
+    match = re.search(r"\b(\d{4}-\d{2}-\d{2})\b", raw)
+    return match.group(1) if match else None
+
+
+def offered_slots_match_request_date(text: str, offered_slots_state: dict[str, Any]) -> bool:
+    """False when the caller or tool named a different day than the last offered slots."""
+    offered = _offered_list(offered_slots_state)
+    if not offered:
+        return True
+    iso_day = _iso_date_from_text(text)
+    if iso_day:
+        for slot in offered:
+            dt = _parse_slot_dt(slot)
+            if dt is not None and dt.date().isoformat() == iso_day:
+                return True
+        return False
+    hint = extract_date_text_hint(text)
+    if not hint:
+        return True
+    return any(slot_matches_spoken_date(text, slot) for slot in offered)
+
+
+def invalidate_stale_offered_slots(offered_slots_state: dict[str, Any], request_text: str) -> bool:
+    """Clear last-offered slots when the new request targets a different day. Returns True if cleared."""
+    if not recent_offered_slots_present(offered_slots_state):
+        return False
+    if offered_slots_match_request_date(request_text, offered_slots_state):
+        return False
+    clear_offered_slots(offered_slots_state)
+    return True
+
+
 def _hour_minute(dt: datetime) -> tuple[int, int]:
     return dt.hour, dt.minute
 

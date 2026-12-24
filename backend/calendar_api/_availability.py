@@ -5,7 +5,13 @@ from datetime import date, datetime, timedelta
 from typing import Any, Optional
 
 from scheduling.bookable_hours import apply_bookable_window_to_range, slot_within_bookable_hours
-from ._parsing import get_free_slots, parse_datetime_range, parse_iso_datetime_or_natural
+from ._parsing import (
+    get_free_slots,
+    parse_datetime_range,
+    parse_iso_datetime_or_natural,
+    select_availability_parse_input,
+    to_rfc3339,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -49,7 +55,7 @@ def handle_check_availability(
 ) -> dict:
     timezone = (params.get("timezone") or default_timezone).strip() or default_timezone
     date_text = params.get("date_text")
-    start_date = params.get("start_date") or date_text
+    start_date = select_availability_parse_input(date_text, params.get("start_date"))
     end_date = params.get("end_date")
 
     if not start_date:
@@ -111,6 +117,15 @@ def handle_check_availability(
             except (ValueError, TypeError):
                 duration_minutes = default_slot_minutes
 
+    if end_date:
+        try:
+            range_data["timeMax"] = to_rfc3339(end_date, timezone)
+        except (ValueError, TypeError):
+            pass
+
+    range_data["timeMin"] = to_rfc3339(range_data["timeMin"], timezone)
+    range_data["timeMax"] = to_rfc3339(range_data["timeMax"], timezone)
+
     logger.info(
         "[CAL_DATE] check_availability input=%r timezone=%s mode=%s timeMin=%s timeMax=%s",
         start_date,
@@ -119,13 +134,6 @@ def handle_check_availability(
         range_data["timeMin"],
         range_data["timeMax"],
     )
-
-    if end_date:
-        try:
-            end_d = datetime.fromisoformat(end_date.replace("Z", "+00:00"))
-            range_data["timeMax"] = end_d.isoformat()
-        except (ValueError, TypeError):
-            pass
 
     logger.info(
         "[CALENDAR_CTX] availability_check calendar_id=%s timezone=%s timeMin=%s timeMax=%s",
@@ -186,8 +194,8 @@ def handle_check_availability(
         slot_start = parse_iso_datetime_or_natural(start_date, timezone=timezone)
         if slot_start:
             slot_end = slot_start + timedelta(minutes=duration_minutes)
-            requested_slot_start = slot_start.isoformat()
-            requested_slot_end = slot_end.isoformat()
+            requested_slot_start = to_rfc3339(slot_start, timezone)
+            requested_slot_end = to_rfc3339(slot_end, timezone)
             if outside_hours or not slot_within_bookable_hours(
                 requested_slot_start,
                 bookable_hours,

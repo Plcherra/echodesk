@@ -462,6 +462,69 @@ def is_smalltalk_greeting(text: str) -> bool:
     return starts_greeting and len(words) <= 4 and extract_date_text_hint(text) is None
 
 
+_BUSINESS_INFO_PHRASES = (
+    "walk in",
+    "walk-in",
+    "walkins",
+    "walk ins",
+    "refund",
+    "refunds",
+    "price",
+    "prices",
+    "pricing",
+    "how much",
+    "hours",
+    "address",
+    "located",
+    "location",
+    "parking",
+    "insurance",
+    "cancel policy",
+    "cancellation",
+)
+
+
+def asks_business_info_question(text: str) -> bool:
+    """True when the caller asks about business policy or off-menu details."""
+    raw = text or ""
+    norm = normalize_for_whitelist(raw)
+    if not norm:
+        return False
+    if any(phrase in norm for phrase in _BUSINESS_INFO_PHRASES):
+        return True
+    if "?" in raw and any(
+        cue in norm
+        for cue in (
+            "do you",
+            "can i",
+            "could i",
+            "what is",
+            "what's",
+            "whats",
+            "where is",
+            "where's",
+            "wheres",
+            "are you",
+        )
+    ):
+        # Availability questions like "do you have Tuesday at 2?" are scheduling, not policy.
+        if any(
+            sched in norm
+            for sched in (
+                "have",
+                "available",
+                "availability",
+                "opening",
+                "slot",
+                "book",
+                "appointment",
+            )
+        ) and not any(phrase in norm for phrase in _BUSINESS_INFO_PHRASES):
+            return False
+        return True
+    return False
+
+
 def asks_for_time_list(text: str) -> bool:
     norm = normalize_for_whitelist(text)
     if not norm:
