@@ -23,12 +23,14 @@ def test_tomorrow_at_4_parses_with_relative_base():
 
 
 def test_next_tuesday_parses_date():
+    # Saturday Mar 14 2026: callers saying "next Tuesday" usually mean the coming
+    # Tuesday (Mar 17), not the Tuesday of the following week (Mar 24).
     base = datetime(2026, 3, 14, 12, 0, tzinfo=ZoneInfo("America/New_York"))
     out = parse_natural_datetime("next Tuesday", timezone="America/New_York", now=base)
     assert out is not None
     assert out.dt.tzinfo is not None
-    # Should land at least a week in the future for 'next'.
-    assert (out.dt - base).days >= 7
+    assert out.dt.date().isoformat() == "2026-03-17"
+    assert out.dt.strftime("%A") == "Tuesday"
 
 
 def test_march_17th_year_rollover_when_past():
