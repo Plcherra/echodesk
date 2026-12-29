@@ -128,3 +128,44 @@ abstract class ApplePlansController {
   Future<String?> purchase(ApplePlanOffer offer);
   Future<String?> restore();
 }
+
+String? applePlanIdForProduct(String? productId) {
+  final raw = (productId ?? '').trim();
+  if (raw.isEmpty) return null;
+  for (final plan in applePlanCatalog) {
+    if (plan.productId == raw) return plan.id;
+  }
+  const prefix = 'subscription_';
+  if (raw.startsWith(prefix)) return raw.substring(prefix.length);
+  return raw;
+}
+
+String applePlanDisplayName(String? planId) {
+  final id = (planId ?? '').trim();
+  for (final plan in applePlanCatalog) {
+    if (plan.id == id) return plan.name;
+  }
+  if (id.isEmpty) return 'the new plan';
+  return '${id[0].toUpperCase()}${id.substring(1)}';
+}
+
+String formatApplePlanDate(String? iso) {
+  final parsed = DateTime.tryParse((iso ?? '').trim());
+  if (parsed == null) return '';
+  final local = parsed.toLocal();
+  const months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+  return '${months[local.month - 1]} ${local.day}, ${local.year}';
+}

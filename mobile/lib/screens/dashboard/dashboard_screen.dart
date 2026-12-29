@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../config/apple_plans.dart';
 import '../../config/purchases.dart';
 import '../../models/receptionist.dart';
 import '../../models/user_profile.dart';
@@ -334,6 +335,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
+  String? _pendingPlanCopy(UserProfile profile) {
+    var planId = profile.pendingPlanId;
+    if ((planId ?? '').isEmpty) {
+      planId = applePlanIdForProduct(
+        profile.billingPlanMetadata?['apple_pending_product_id'] as String?,
+      );
+    }
+    final date = formatApplePlanDate(profile.pendingPlanEffectiveAt);
+    if ((planId ?? '').isEmpty || date.isEmpty) return null;
+    return 'Switching to ${applePlanDisplayName(planId)} on $date';
+  }
+
   String _overageWarningCopy(UserProfile profile) {
     if (profile.billingSource == 'apple') {
       return 'Included minutes used. Upgrade to keep answering.';
@@ -516,6 +529,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     subtext,
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                           color: subtextColor,
+                          fontWeight: FontWeight.w600,
+                        ),
+                  ),
+                ],
+                if (_pendingPlanCopy(profile) != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    _pendingPlanCopy(profile)!,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: EchoDeskColors.muted,
                           fontWeight: FontWeight.w600,
                         ),
                   ),

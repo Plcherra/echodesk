@@ -113,10 +113,12 @@ async def apple_server_notifications(request: Request):
             transaction = verify_signed_transaction(signed_transaction)
 
         auto_renew_status = None
+        auto_renew_product_id = None
         signed_renewal = notification.get("signed_renewal_info")
         if signed_renewal:
             renewal = verify_signed_renewal(signed_renewal)
             auto_renew_status = renewal.get("auto_renew_status")
+            auto_renew_product_id = renewal.get("auto_renew_product_id")
 
         supabase = create_service_role_client()
         result = apply_apple_subscription(
@@ -126,6 +128,7 @@ async def apple_server_notifications(request: Request):
             subtype=notification.get("subtype"),
             apple_status=notification.get("apple_status"),
             auto_renew_status=auto_renew_status,
+            auto_renew_product_id=auto_renew_product_id,
             notification_uuid=notification.get("notification_uuid"),
             notification_signed_date_ms=notification.get("signed_date_ms"),
             require_account_token=False,

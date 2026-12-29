@@ -111,4 +111,31 @@ void main() {
     await tester.pump();
     expect(plans.restored, isTrue);
   });
+
+  testWidgets('pending plan shows Starts date and hides Upgrade', (tester) async {
+    final plans = _FakePlans([
+      _offer(id: 'starter', name: 'Starter', minutes: 250, price: 'US\$69.99'),
+      _offer(id: 'growth', name: 'Growth', minutes: 750, price: 'US\$149.99'),
+      _offer(id: 'business', name: 'Business', minutes: 1500, price: 'US\$249.99'),
+    ]);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ApplePlansScreen(
+          controller: plans,
+          billing: const PlanBillingSnapshot(
+            planId: 'starter',
+            source: 'apple',
+            entitled: true,
+            pendingPlanId: 'growth',
+            pendingEffectiveAt: '2027-01-22T00:00:00Z',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Current', skipOffstage: false), findsOneWidget);
+    expect(find.textContaining('Starts ', skipOffstage: false), findsOneWidget);
+    expect(find.text('Upgrade', skipOffstage: false), findsOneWidget);
+  });
 }

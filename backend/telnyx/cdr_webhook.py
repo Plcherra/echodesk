@@ -19,6 +19,7 @@ from api.mobile.call_logs_projection import is_missing_column_error
 from telnyx.payload_utils import extract_call_control_id, extract_call_party_numbers
 from telnyx.receptionist_lookup import get_receptionist_by_did_or_match
 from voice.trace import finish_voice_trace, mark_voice_event
+from voice.call_lifecycle import clear_call_lifecycle, max_call_duration_seconds
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +27,22 @@ logger = logging.getLogger(__name__)
 def _billable_minutes_from_seconds(seconds: int) -> float:
     """Per-second billing: minutes = seconds / 60 (no rounding)."""
     return max(0.0, float(seconds)) / 60.0
+
+
+def cap_billable_seconds(billable_seconds: int, *, call_control_id: str | None = None) -> int:
+    """Never bill more than the configured max call duration."""
+    seconds = max(0, int(billable_seconds or 0))
+    max_seconds = max_call_duration_seconds()
+    if seconds > max_seconds:
+        logger.warning(
+            "[CALL_DIAG] CDR billing cap applied call_control_id=%s billable_seconds=%s max_call_duration_seconds=%s capped_seconds=%s",
+            call_control_id,
+            seconds,
+            max_seconds,
+            max_seconds,
+        )
+        return max_seconds
+    return seconds
 
 
 async def _send_call_ended_push_task(
@@ -337,6 +354,7 @@ async def handle_cdr_webhook(raw_body: bytes, headers: dict[str, str]) -> dict[s
                 duration_seconds=duration_seconds,
                 receptionist_found=False,
             )
+            clear_call_lifecycle(call_control_id)
         return {"received": True}
 
     duration_seconds, ended_at, started_at = _extract_duration_and_times(payload, supabase, call_control_id)
@@ -364,7 +382,7 @@ async def handle_cdr_webhook(raw_body: bytes, headers: dict[str, str]) -> dict[s
         connected_at = connected_at.replace(tzinfo=timezone.utc)
 
     connected_seconds = max(0, int((ended_at - connected_at).total_seconds()))
-    billable_seconds = connected_seconds
+    billable_seconds = cap_billable_seconds(connected_seconds, call_control_id=call_control_id)
     billed_minutes = _billable_minutes_from_seconds(billable_seconds)
     logger.info(
         "[CALL_DIAG] CDR duration aggregation call_control_id=%s duration_seconds=%s connected_seconds=%s billed_minutes=%s",
@@ -518,5 +536,6 @@ async def handle_cdr_webhook(raw_body: bytes, headers: dict[str, str]) -> dict[s
             billed_minutes=billed_minutes,
             receptionist_found=True,
         )
+        clear_call_lifecycle(call_control_id)
 
     return {"received": True}

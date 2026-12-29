@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'api_client.dart';
+import '../config/apple_plans.dart';
 import '../models/receptionist.dart';
 import '../models/user_profile.dart';
 
@@ -49,6 +50,29 @@ class DashboardService {
             'calendar_id, onboarding_completed_at')
         .eq('id', userId)
         .maybeSingle();
+    if (profileRes != null) {
+      final meta = Map<String, dynamic>.from(
+        (profileRes['billing_plan_metadata'] as Map?) ?? const {},
+      );
+      final pendingPlan = (meta['apple_pending_plan_id'] as String?)?.trim() ?? '';
+      if (pendingPlan.isEmpty) {
+        try {
+          final sub = await supabase
+              .from('subscriptions')
+              .select('apple_pending_product_id, apple_pending_effective_at')
+              .eq('user_id', userId)
+              .limit(1)
+              .maybeSingle();
+          final product = (sub?['apple_pending_product_id'] as String?)?.trim() ?? '';
+          if (product.isNotEmpty) {
+            meta['apple_pending_product_id'] = product;
+            meta['apple_pending_plan_id'] = applePlanIdForProduct(product);
+            meta['apple_pending_effective_at'] = sub?['apple_pending_effective_at'];
+            profileRes['billing_plan_metadata'] = meta;
+          }
+        } catch (_) {}
+      }
+    }
 
     final subscriptionStatus = profileRes?['subscription_status'] ?? '';
     final isActive = subscriptionIsEntitled(subscriptionStatus?.toString());

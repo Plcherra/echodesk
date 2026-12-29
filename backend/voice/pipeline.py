@@ -13,6 +13,11 @@ from typing import Any, Callable, Awaitable, Optional
 
 from config import settings
 from voice.calendar_tools import CALENDAR_TOOLS
+from voice.call_lifecycle import (
+    conversation_already_ended,
+    finish_conversation_and_hangup,
+    max_call_duration_seconds,
+)
 from voice.conversation_state import new_offered_slots_state, new_voice_session
 from voice.deepgram_client import create_deepgram_live
 from voice.deterministic_turns import resolve_deterministic_turn
@@ -46,6 +51,7 @@ from voice.pipeline_transcript import (
     extract_time_hint,
     is_farewell_courtesy_intent,
     is_incomplete_transcript,
+    should_hangup_after_assistant_reply,
     is_whitelisted_short_utterance,
     normalize_for_whitelist,
     passes_transcript_guard,
@@ -324,6 +330,12 @@ async def run_voice_pipeline(
     commit_seq = 0
     active_debounce_commit_id: list[Optional[int]] = [None]
     first_final_transcript_seen = False
+    last_caller_speech_mono = time.monotonic()
+    silence_prompt_played = False
+    conversation_closing = False
+    silence_task: Optional[asyncio.Task] = None
+    max_duration_task: Optional[asyncio.Task] = None
+    call_started_mono = time.monotonic()
 
     def _clear_assistant_audio(reason: str) -> None:
         clear_cb = config.get("clear_assistant_audio")
@@ -356,8 +368,111 @@ async def run_voice_pipeline(
             grok_task = None
             logger.debug("[turn] Grok task cancelled (new speech)")
 
+    def _note_caller_speech() -> None:
+        nonlocal last_caller_speech_mono, silence_prompt_played
+        last_caller_speech_mono = time.monotonic()
+        silence_prompt_played = False
+
+    async def _close_after_goodbye(reason: str) -> None:
+        nonlocal conversation_closing
+        if conversation_closing:
+            return
+        conversation_closing = True
+        logger.info(
+            "[voice/stream] conversation complete; hanging up call_control_id=%s reason=%s",
+            config.get("call_control_id"),
+            reason,
+        )
+        mark_voice_event(config.get("call_control_id"), "assistant_hangup", reason=reason)
+        await finish_conversation_and_hangup(config.get("call_control_id"), reason=reason)
+
+    async def _silence_watch_loop() -> None:
+        nonlocal silence_prompt_played, conversation_closing
+        prompt_after = max(0.05, float(settings.voice_silence_prompt_seconds or 20.0))
+        hangup_after = max(prompt_after, float(settings.voice_silence_hangup_seconds or 45.0))
+        try:
+            while not conversation_closing:
+                await asyncio.sleep(0.25)
+                if conversation_closing or conversation_already_ended(config.get("call_control_id")):
+                    return
+                if is_processing:
+                    continue
+                silent_for = time.monotonic() - last_caller_speech_mono
+                if silent_for >= hangup_after:
+                    goodbye = "I haven't heard anything, so I'll hang up now. Goodbye."
+                    _record_spoken("assistant", goodbye)
+                    await generate_and_send_tts(
+                        goodbye,
+                        config,
+                        on_audio,
+                        on_error,
+                        _tts_failure_logged=tts_failure_logged,
+                        trace_label="silence_goodbye",
+                    )
+                    await _close_after_goodbye("silence_timeout")
+                    return
+                if silent_for >= prompt_after and not silence_prompt_played:
+                    silence_prompt_played = True
+                    prompt = "Are you still there?"
+                    _record_spoken("assistant", prompt)
+                    logger.info(
+                        "[voice/stream] silence prompt call_control_id=%s silent_for=%.1fs",
+                        config.get("call_control_id"),
+                        silent_for,
+                    )
+                    await generate_and_send_tts(
+                        prompt,
+                        config,
+                        on_audio,
+                        on_error,
+                        _tts_failure_logged=tts_failure_logged,
+                        trace_label="silence_prompt",
+                    )
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning("[voice/stream] silence watchdog failed: %s", exc)
+
+    async def _max_duration_loop() -> None:
+        nonlocal conversation_closing
+        max_seconds = float(max_call_duration_seconds())
+        try:
+            while not conversation_closing:
+                remaining = max_seconds - (time.monotonic() - call_started_mono)
+                if remaining <= 0:
+                    break
+                await asyncio.sleep(min(0.5, remaining))
+            if conversation_closing or conversation_already_ended(config.get("call_control_id")):
+                if not conversation_closing:
+                    await finish_conversation_and_hangup(
+                        config.get("call_control_id"),
+                        reason="max_duration",
+                    )
+                return
+            closing = "We've reached the maximum call length. Goodbye."
+            _record_spoken("assistant", closing)
+            logger.warning(
+                "[voice/stream] max call duration reached call_control_id=%s max_seconds=%s",
+                config.get("call_control_id"),
+                int(max_seconds),
+            )
+            await generate_and_send_tts(
+                closing,
+                config,
+                on_audio,
+                on_error,
+                _tts_failure_logged=tts_failure_logged,
+                trace_label="max_duration_goodbye",
+            )
+            await _close_after_goodbye("max_duration")
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning("[voice/stream] max duration timer failed: %s", exc)
+            await finish_conversation_and_hangup(config.get("call_control_id"), reason="max_duration")
+
     async def process_user_input() -> None:
-        nonlocal is_processing, grok_task, turn_complete_transcript, turn_complete_confidence
+        nonlocal is_processing, grok_task, turn_complete_transcript, turn_complete_confidence, last_caller_speech_mono
         user_text = turn_complete_transcript
         confidence = turn_complete_confidence
         turn_complete_transcript = ""
@@ -372,6 +487,8 @@ async def run_voice_pipeline(
         is_processing = True
         grok_task = None
         try:
+            if conversation_closing or conversation_already_ended(config.get("call_control_id")):
+                return
             if user_text and is_farewell_courtesy_intent(user_text):
                 fr = deterministic_farewell_reply(user_text)
                 history.append({"role": "user", "content": user_text})
@@ -391,6 +508,7 @@ async def run_voice_pipeline(
                     _tts_failure_logged=tts_failure_logged,
                     trace_label="farewell",
                 )
+                await _close_after_goodbye("farewell")
                 return
 
             identity_reply = _deterministic_identity_reply(user_text, config)
@@ -726,6 +844,8 @@ async def run_voice_pipeline(
             )
             t_turn_end = time.perf_counter()
             logger.info("[BOOKING_LATENCY] turn_end total_ms=%.0f tts_ms=%.0f", (t_turn_end - t_turn_start) * 1000, (t_turn_end - t_tts_start) * 1000)
+            if should_hangup_after_assistant_reply(user_text, response):
+                await _close_after_goodbye("llm_farewell")
         except asyncio.CancelledError:
             logger.debug("[turn] Grok task cancelled")
             raise
@@ -750,6 +870,7 @@ async def run_voice_pipeline(
         finally:
             config.pop("active_turn_commit_id", None)
             is_processing = False
+            last_caller_speech_mono = time.monotonic()
             if pending_turn_queue:
                 t2, c2, cid2 = pending_turn_queue.popleft()
                 turn_complete_transcript = t2
@@ -784,6 +905,10 @@ async def run_voice_pipeline(
                 )
                 return
             logger.debug("[turn] Trigger skipped: empty transcript")
+            transcript_buffer.clear()
+            return
+
+        if conversation_closing or conversation_already_ended(config.get("call_control_id")):
             transcript_buffer.clear()
             return
 
@@ -936,6 +1061,8 @@ async def run_voice_pipeline(
             transcript[:40] if transcript else "",
         )
 
+        if transcript:
+            _note_caller_speech()
         if transcript and not speech_final:
             _cancel_pending_response()
 
@@ -995,6 +1122,9 @@ async def run_voice_pipeline(
             greeting_prewarm=greeting_prewarm,
         )
         mark_startup_audio_played(call_control_id)
+    last_caller_speech_mono = time.monotonic()
+    silence_task = asyncio.create_task(_silence_watch_loop())
+    max_duration_task = asyncio.create_task(_max_duration_loop())
     if settings.tts_warm_common_phrases:
         asyncio.create_task(warm_tts_phrase_cache(config))
 
@@ -1025,6 +1155,10 @@ async def run_voice_pipeline(
                 _record_spoken("user", last_rich_transcript)
         if greeting_prewarm and not greeting_prewarm.done():
             greeting_prewarm.cancel()
+        if silence_task and not silence_task.done():
+            silence_task.cancel()
+        if max_duration_task and not max_duration_task.done():
+            max_duration_task.cancel()
         if debounce_task and not debounce_task.done():
             debounce_task.cancel()
         if grok_task and not grok_task.done():

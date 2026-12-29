@@ -70,4 +70,28 @@ class UserProfile {
     final v = meta['included_minutes'];
     return v is int ? v : null;
   }
+
+  String? get pendingPlanId {
+    final meta = billingPlanMetadata;
+    if (meta == null) return null;
+    final planId = meta['apple_pending_plan_id'];
+    if (planId is String && planId.trim().isNotEmpty) return planId.trim();
+    final product = meta['apple_pending_product_id'];
+    if (product is! String || product.trim().isEmpty) return null;
+    const suffix = '.monthly';
+    final raw = product.trim();
+    if (raw.contains('.sub.') && raw.endsWith(suffix)) {
+      final start = raw.indexOf('.sub.') + 5;
+      return raw.substring(start, raw.length - suffix.length);
+    }
+    return null;
+  }
+
+  String? get pendingPlanEffectiveAt {
+    final meta = billingPlanMetadata;
+    if (meta == null) return null;
+    final value = meta['apple_pending_effective_at'];
+    if (value is String && value.trim().isNotEmpty) return value.trim();
+    return null;
+  }
 }
