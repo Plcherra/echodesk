@@ -26,21 +26,15 @@ async def dashboard_summary(request: Request):
 
     recs = supabase.table("receptionists").select("id").eq("user_id", user["id"]).execute()
     rec_ids = [r["id"] for r in (recs.data or [])] if recs and recs.data else []
+    plan_usage = _user_plans_usage(supabase, user["id"])
     if not rec_ids:
         logger.info("[CALL_DIAG] dashboard-summary user_id=%s rec_count=0 (no receptionists)", user["id"])
-        return {"total_calls": 0, "total_minutes": 0.0, "recent_calls": [], "usage_minutes_realtime": 0}
-
-    # Real-time usage from user_plans (updated by CDR immediately; use when usage_snapshots not yet populated)
-    usage_minutes_realtime = 0.0
-    try:
-        up = supabase.table("user_plans").select("used_inbound_minutes, used_outbound_minutes").eq("user_id", user["id"]).limit(1).execute()
-        if up and up.data and len(up.data) > 0:
-            row = up.data[0] if isinstance(up.data[0], dict) else {}
-            inbound = float(row.get("used_inbound_minutes") or 0)
-            outbound = float(row.get("used_outbound_minutes") or 0)
-            usage_minutes_realtime = round(inbound + outbound, 2)
-    except Exception as e:
-        logger.debug("[dashboard-summary] user_plans read failed: %s", e)
+        return {
+            "total_calls": 0,
+            "total_minutes": 0.0,
+            "recent_calls": [],
+            **plan_usage,
+        }
 
     # Aggregate from call_logs via RPC (counts only status='completed')
     total_calls = 0
@@ -84,10 +78,52 @@ async def dashboard_summary(request: Request):
         "total_calls": total_calls,
         "total_minutes": total_minutes,
         "recent_calls": recent_calls,
-        "usage_minutes_realtime": usage_minutes_realtime,
         "recent_calls_select_mode": select_mode,
+        **plan_usage,
         **_pending_plan_fields(supabase, user["id"]),
     }
+
+
+def _user_plans_usage(supabase, user_id: str) -> dict:
+    """Authoritative current-period usage from user_plans when a row exists.
+
+    used_* minutes of 0 after an upgrade/renewal is a real value, not a miss.
+    usage_minutes_realtime is null when there is no user_plans row so clients
+    can fall back to usage_snapshots for older Stripe accounts.
+    """
+    empty = {
+        "usage_minutes_realtime": None,
+        "usage_source": None,
+        "allocated_minutes": None,
+    }
+    try:
+        up = (
+            supabase.table("user_plans")
+            .select(
+                "used_inbound_minutes, used_outbound_minutes, "
+                "allocated_inbound_minutes, allocated_outbound_minutes"
+            )
+            .eq("user_id", user_id)
+            .limit(1)
+            .execute()
+        )
+        if not (up and up.data and len(up.data) > 0):
+            return empty
+        row = up.data[0] if isinstance(up.data[0], dict) else {}
+        inbound = float(row.get("used_inbound_minutes") or 0)
+        outbound = float(row.get("used_outbound_minutes") or 0)
+        alloc_in = float(row.get("allocated_inbound_minutes") or 0)
+        alloc_out = float(row.get("allocated_outbound_minutes") or 0)
+        allocated = alloc_in + alloc_out
+        allocated_minutes = int(allocated) if allocated == int(allocated) else allocated
+        return {
+            "usage_minutes_realtime": round(inbound + outbound, 2),
+            "usage_source": "user_plans",
+            "allocated_minutes": allocated_minutes,
+        }
+    except Exception as e:
+        logger.debug("[dashboard-summary] user_plans read failed: %s", e)
+        return empty
 
 
 def _pending_plan_fields(supabase, user_id: str) -> dict:

@@ -9,6 +9,7 @@ import {
 import { useSearchParams } from "react-router-dom";
 import { api } from "./api";
 import { DEMO_PROFILE, DEMO_RECEPTIONIST, appleDemoProfile, demoCalls, toSummary } from "./demo";
+import { includedMinutesFromSummary, usageMinutesFromSummary } from "./dashboardUsage";
 import { planIdFromBillingPlan, subscriptionIsEntitled } from "./plans";
 import { requireSupabase, supabase } from "./supabase";
 import { useAuth } from "./auth";
@@ -232,13 +233,14 @@ export function LiveDataProvider({ children }: { children: ReactNode }) {
         let totalCalls = 0;
         let totalMinutes = 0;
         let usageMinutes = 0;
+        let includedMinutes = profile?.includedMinutes ?? null;
         let recent: CallSummary[] = [];
         try {
           const summary = await api<Record<string, unknown>>("/api/mobile/dashboard-summary", { token });
           totalCalls = typeof summary.total_calls === "number" ? summary.total_calls : 0;
           totalMinutes = typeof summary.total_minutes === "number" ? summary.total_minutes : 0;
-          usageMinutes =
-            typeof summary.usage_minutes_realtime === "number" ? summary.usage_minutes_realtime : 0;
+          usageMinutes = usageMinutesFromSummary(summary);
+          includedMinutes = includedMinutesFromSummary(summary, includedMinutes);
           const rows = Array.isArray(summary.recent_calls) ? summary.recent_calls : [];
           recent = rows.map((row) => {
             const call = callFromRow(asRecord(row), "");
@@ -257,7 +259,14 @@ export function LiveDataProvider({ children }: { children: ReactNode }) {
         } catch {
           // Dashboard still renders receptionists if the summary call fails.
         }
-        return { totalCalls, totalMinutes, usageMinutes, recentCalls: recent, receptionists };
+        return {
+          totalCalls,
+          totalMinutes,
+          usageMinutes,
+          includedMinutes,
+          recentCalls: recent,
+          receptionists,
+        };
       },
       listReceptionists() {
         return listOwnedReceptionists(session?.user.id);
@@ -476,6 +485,7 @@ export function DemoDataProvider({ children }: { children: ReactNode }) {
           totalCalls: calls.length,
           totalMinutes: calls.reduce((sum, call) => sum + call.durationSeconds, 0) / 60,
           usageMinutes,
+          includedMinutes: profile.includedMinutes,
           recentCalls: calls.map(toSummary),
           receptionists,
         };

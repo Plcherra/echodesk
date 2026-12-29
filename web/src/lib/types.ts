@@ -54,6 +54,7 @@ export type DashboardData = {
   totalCalls: number;
   totalMinutes: number;
   usageMinutes: number;
+  includedMinutes: number | null;
   recentCalls: CallSummary[];
   receptionists: Receptionist[];
 };

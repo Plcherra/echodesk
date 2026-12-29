@@ -49,7 +49,7 @@ export function DashboardPage() {
 
   const entitled = subscriptionIsEntitled(profile?.subscriptionStatus);
   const plan = PUBLIC_PLANS.find((item) => item.id === profile?.planId);
-  const included = profile?.includedMinutes ?? plan?.includedMinutes ?? null;
+  const included = dash?.includedMinutes ?? profile?.includedMinutes ?? plan?.includedMinutes ?? null;
   const used = dash?.usageMinutes ?? 0;
   const ratio = included && included > 0 ? Math.min(100, Math.round((used / included) * 100)) : 0;
 
