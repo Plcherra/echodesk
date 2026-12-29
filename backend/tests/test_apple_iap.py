@@ -390,6 +390,132 @@ def test_apple_upgrade_reallocates_and_resets_used_minutes():
     assert _user(db)["billing_plan_metadata"]["included_minutes"] == 1500
 
 
+def test_client_verify_upgrade_switches_plan_immediately():
+    db = FakeDB()
+    apply_apple_subscription(db, _tx(), user_id="user-1", require_account_token=True, now_ms=NOW_MS)
+    db.tables["user_plans"][0]["used_inbound_minutes"] = 200
+    db.tables["user_plans"][0]["used_outbound_minutes"] = 40
+    upgraded = apply_apple_subscription(
+        db,
+        _tx(
+            transaction_id="tx-growth",
+            product_id="com.echodesk.sub.growth.monthly",
+            signed_date_ms=NOW_MS + 15,
+        ),
+        user_id="user-1",
+        require_account_token=True,
+        now_ms=NOW_MS + 15,
+    )
+    assert upgraded["entitled"] is True
+    assert upgraded["product_id"] == "com.echodesk.sub.growth.monthly"
+    assert _user(db)["billing_plan"] == "subscription_growth"
+    assert _user(db)["billing_plan_metadata"]["included_minutes"] == 750
+    plan = db.tables["user_plans"][0]
+    assert plan["allocated_inbound_minutes"] + plan["allocated_outbound_minutes"] == 750
+    assert plan["used_inbound_minutes"] == 0
+    assert plan["used_outbound_minutes"] == 0
+    assert _sub(db)["apple_product_id"] == "com.echodesk.sub.growth.monthly"
+    assert _sub(db).get("apple_pending_product_id") in (None, "")
+
+
+def test_upgrade_notification_switches_even_when_transaction_still_names_old_product():
+    db = FakeDB()
+    apply_apple_subscription(db, _tx(), user_id="user-1", require_account_token=True, now_ms=NOW_MS)
+    db.tables["user_plans"][0]["used_inbound_minutes"] = 180
+    result = apply_apple_subscription(
+        db,
+        _tx(signed_date_ms=NOW_MS + 25),
+        notification_type="DID_CHANGE_RENEWAL_PREF",
+        subtype="UPGRADE",
+        auto_renew_product_id="com.echodesk.sub.growth.monthly",
+        now_ms=NOW_MS + 25,
+    )
+    assert result["entitled"] is True
+    assert result["product_id"] == "com.echodesk.sub.growth.monthly"
+    assert _user(db)["billing_plan"] == "subscription_growth"
+    assert _user(db)["billing_plan_metadata"]["included_minutes"] == 750
+    assert db.tables["user_plans"][0]["used_inbound_minutes"] == 0
+    assert db.tables["user_plans"][0]["allocated_inbound_minutes"] + db.tables["user_plans"][0]["allocated_outbound_minutes"] == 750
+    assert _sub(db).get("apple_pending_product_id") in (None, "")
+
+
+def test_downgrade_pref_stores_pending_plan_and_keeps_current_entitlement():
+    db = FakeDB()
+    apply_apple_subscription(db, _tx(), user_id="user-1", require_account_token=True, now_ms=NOW_MS)
+    db.tables["user_plans"][0]["used_inbound_minutes"] = 90
+    result = apply_apple_subscription(
+        db,
+        _tx(signed_date_ms=NOW_MS + 30),
+        notification_type="DID_CHANGE_RENEWAL_PREF",
+        subtype="DOWNGRADE",
+        auto_renew_product_id="com.echodesk.sub.growth.monthly",
+        now_ms=NOW_MS + 30,
+    )
+    assert result["entitled"] is True
+    assert _user(db)["billing_plan"] == "subscription_starter"
+    assert _user(db)["billing_plan_metadata"]["included_minutes"] == 250
+    assert db.tables["user_plans"][0]["used_inbound_minutes"] == 90
+    assert _sub(db)["apple_product_id"] == STARTER
+    assert _sub(db)["apple_pending_product_id"] == "com.echodesk.sub.growth.monthly"
+    assert _sub(db)["apple_pending_effective_at"]
+    assert _user(db)["billing_plan_metadata"]["apple_pending_plan_id"] == "growth"
+    assert _user(db)["billing_plan_metadata"]["apple_pending_product_id"] == "com.echodesk.sub.growth.monthly"
+
+
+def test_cancel_pending_plan_change_clears_pending_fields():
+    db = FakeDB()
+    apply_apple_subscription(db, _tx(), user_id="user-1", require_account_token=True, now_ms=NOW_MS)
+    apply_apple_subscription(
+        db,
+        _tx(signed_date_ms=NOW_MS + 30),
+        notification_type="DID_CHANGE_RENEWAL_PREF",
+        subtype="DOWNGRADE",
+        auto_renew_product_id="com.echodesk.sub.growth.monthly",
+        now_ms=NOW_MS + 30,
+    )
+    cleared = apply_apple_subscription(
+        db,
+        _tx(signed_date_ms=NOW_MS + 40),
+        notification_type="DID_CHANGE_RENEWAL_PREF",
+        auto_renew_product_id=STARTER,
+        now_ms=NOW_MS + 40,
+    )
+    assert cleared["entitled"] is True
+    assert _user(db)["billing_plan"] == "subscription_starter"
+    assert _sub(db).get("apple_pending_product_id") in (None, "")
+    assert _user(db)["billing_plan_metadata"].get("apple_pending_plan_id") in (None, "")
+
+
+def test_renewal_onto_pending_product_clears_pending_and_switches_plan():
+    db = FakeDB()
+    apply_apple_subscription(db, _tx(), user_id="user-1", require_account_token=True, now_ms=NOW_MS)
+    apply_apple_subscription(
+        db,
+        _tx(signed_date_ms=NOW_MS + 30),
+        notification_type="DID_CHANGE_RENEWAL_PREF",
+        subtype="DOWNGRADE",
+        auto_renew_product_id="com.echodesk.sub.growth.monthly",
+        now_ms=NOW_MS + 30,
+    )
+    renewed_expiry = FUTURE_MS + 30 * 24 * 60 * 60 * 1000
+    renewed = apply_apple_subscription(
+        db,
+        _tx(
+            transaction_id="tx-growth-renew",
+            product_id="com.echodesk.sub.growth.monthly",
+            expires_date_ms=renewed_expiry,
+            signed_date_ms=NOW_MS + 50,
+        ),
+        notification_type="DID_RENEW",
+        auto_renew_product_id="com.echodesk.sub.growth.monthly",
+        now_ms=NOW_MS + 50,
+    )
+    assert renewed["entitled"] is True
+    assert _user(db)["billing_plan"] == "subscription_growth"
+    assert _sub(db).get("apple_pending_product_id") in (None, "")
+    assert db.tables["user_plans"][0]["used_inbound_minutes"] == 0
+
+
 def test_renewal_extends_and_stale_notification_is_ignored():
     db = FakeDB()
     apply_apple_subscription(db, _tx(), user_id="user-1", require_account_token=True, now_ms=NOW_MS)

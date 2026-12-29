@@ -86,5 +86,57 @@ async def dashboard_summary(request: Request):
         "recent_calls": recent_calls,
         "usage_minutes_realtime": usage_minutes_realtime,
         "recent_calls_select_mode": select_mode,
+        **_pending_plan_fields(supabase, user["id"]),
     }
+
+
+def _pending_plan_fields(supabase, user_id: str) -> dict:
+    """Pending Apple plan change for the dashboard minutes card."""
+    empty = {
+        "apple_pending_product_id": None,
+        "apple_pending_plan_id": None,
+        "apple_pending_effective_at": None,
+    }
+    try:
+        profile = (
+            supabase.table("users")
+            .select("billing_plan_metadata")
+            .eq("id", user_id)
+            .limit(1)
+            .execute()
+        )
+        meta = {}
+        if profile.data and isinstance(profile.data[0], dict):
+            meta = profile.data[0].get("billing_plan_metadata") or {}
+        pending_product = (meta.get("apple_pending_product_id") or None) if isinstance(meta, dict) else None
+        pending_plan = (meta.get("apple_pending_plan_id") or None) if isinstance(meta, dict) else None
+        pending_at = (meta.get("apple_pending_effective_at") or None) if isinstance(meta, dict) else None
+        if pending_product or pending_plan:
+            return {
+                "apple_pending_product_id": pending_product,
+                "apple_pending_plan_id": pending_plan,
+                "apple_pending_effective_at": pending_at,
+            }
+        sub = (
+            supabase.table("subscriptions")
+            .select("apple_pending_product_id, apple_pending_effective_at")
+            .eq("user_id", user_id)
+            .limit(1)
+            .execute()
+        )
+        if sub.data and isinstance(sub.data[0], dict):
+            row = sub.data[0]
+            product = row.get("apple_pending_product_id")
+            if product:
+                from billing.apple_plans import plan_for_product_id
+
+                plan = plan_for_product_id(str(product))
+                return {
+                    "apple_pending_product_id": product,
+                    "apple_pending_plan_id": (plan or {}).get("plan_id"),
+                    "apple_pending_effective_at": row.get("apple_pending_effective_at"),
+                }
+    except Exception as exc:
+        logger.debug("[dashboard-summary] pending plan lookup failed: %s", exc)
+    return empty
 

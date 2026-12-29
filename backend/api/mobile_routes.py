@@ -273,7 +273,7 @@ async def onboarding_status(request: Request):
             supabase.table("users")
             .select(
                 "id, email, calendar_id, phone, subscription_status, "
-                "billing_plan, onboarding_completed_at, active_business_id"
+                "billing_plan, billing_plan_metadata, onboarding_completed_at, active_business_id"
             )
             .eq("id", user["id"])
             .limit(1)
@@ -367,6 +367,10 @@ async def onboarding_status(request: Request):
             "subscriptionStatus": subscription_status or None,
             "subscriptionSource": billing_state.get("source"),
             "billingPlan": profile.get("billing_plan"),
+            "applePendingProductId": ((profile.get("billing_plan_metadata") or {}) if isinstance(profile.get("billing_plan_metadata"), dict) else {}).get("apple_pending_product_id")
+            or ((billing_state.get("subscription") or {}) if isinstance(billing_state.get("subscription"), dict) else {}).get("apple_pending_product_id"),
+            "applePendingEffectiveAt": ((profile.get("billing_plan_metadata") or {}) if isinstance(profile.get("billing_plan_metadata"), dict) else {}).get("apple_pending_effective_at")
+            or ((billing_state.get("subscription") or {}) if isinstance(billing_state.get("subscription"), dict) else {}).get("apple_pending_effective_at"),
             "hasCalendar": has_calendar,
             "calendarId": calendar_id,
             "hasBusiness": has_business,

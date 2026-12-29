@@ -81,12 +81,17 @@ class _ApplePlansScreenState extends State<ApplePlansScreen> {
     }
   }
 
-  void _showMessage(String message) {
+  Future<void> _showMessage(String message) async {
     if (!mounted || message.trim().isEmpty) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    final refreshed = message == 'Subscription active.' || message == 'Purchases restored.';
+    if (refreshed && widget.billing == null) {
+      final billing = await loadPlanBilling();
+      if (mounted) setState(() => _billing = billing);
+    }
+    if (!mounted) return;
     final router = GoRouter.maybeOf(context);
-    if (router != null &&
-        (message == 'Subscription active.' || message == 'Purchases restored.')) {
+    if (router != null && refreshed) {
       router.go('/dashboard');
     }
   }
@@ -203,6 +208,10 @@ class _ApplePlansScreenState extends State<ApplePlansScreen> {
 
   String? _buttonLabel(ApplePlanOffer offer) {
     if (_billing.entitled && offer.planId == _billing.planId) return 'Current';
+    if (_billing.entitled && offer.planId == _billing.pendingPlanId) {
+      final date = formatApplePlanDate(_billing.pendingEffectiveAt);
+      return date.isEmpty ? 'Starts next renewal' : 'Starts $date';
+    }
     if (!_applePurchasesAllowed || !offer.canPurchase) return null;
     if (!_billing.entitled || (_billing.planId ?? '').isEmpty) {
       return 'Subscribe';
@@ -224,11 +233,15 @@ class PlanBillingSnapshot {
     this.planId,
     this.source = '',
     this.entitled = false,
+    this.pendingPlanId,
+    this.pendingEffectiveAt,
   });
 
   final String? planId;
   final String source;
   final bool entitled;
+  final String? pendingPlanId;
+  final String? pendingEffectiveAt;
 }
 
 Future<PlanBillingSnapshot> loadPlanBilling() async {
@@ -247,10 +260,41 @@ Future<PlanBillingSnapshot> loadPlanBilling() async {
     final entitled = status == 'active' ||
         status == 'trialing' ||
         status == 'grace_period';
+    var pendingPlanId = meta is Map
+        ? (meta['apple_pending_plan_id'] as String?)
+        : null;
+    var pendingEffectiveAt = meta is Map
+        ? (meta['apple_pending_effective_at'] as String?)
+        : null;
+    if ((pendingPlanId ?? '').isEmpty) {
+      final pendingProduct = meta is Map
+          ? (meta['apple_pending_product_id'] as String?)
+          : null;
+      pendingPlanId = applePlanIdForProduct(pendingProduct);
+    }
+    if ((pendingPlanId ?? '').isEmpty) {
+      try {
+        final sub = await Supabase.instance.client
+            .from('subscriptions')
+            .select('apple_pending_product_id, apple_pending_effective_at')
+            .eq('user_id', user.id)
+            .limit(1)
+            .maybeSingle();
+        if (sub != null) {
+          pendingPlanId = applePlanIdForProduct(
+            sub['apple_pending_product_id'] as String?,
+          );
+          pendingEffectiveAt ??= sub['apple_pending_effective_at'] as String?;
+        }
+      } catch (_) {}
+    }
     return PlanBillingSnapshot(
       planId: Plan.idFromBillingPlan(row['billing_plan'] as String?),
       source: source,
       entitled: entitled,
+      pendingPlanId: (pendingPlanId ?? '').trim().isEmpty ? null : pendingPlanId,
+      pendingEffectiveAt:
+          (pendingEffectiveAt ?? '').trim().isEmpty ? null : pendingEffectiveAt,
     );
   } catch (_) {
     return const PlanBillingSnapshot();
