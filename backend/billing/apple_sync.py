@@ -92,7 +92,67 @@ def _metadata(decision: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _sync_entitled_plan(supabase: Any, user_id: str, decision: dict[str, Any], now_iso: str) -> None:
+def _parse_iso_ms(value: Any) -> int | None:
+    if value is None:
+        return None
+    if isinstance(value, (int, float)):
+        raw = int(value)
+        return raw if raw > 10_000_000_000 else raw * 1000
+    text = str(value).strip()
+    if not text:
+        return None
+    try:
+        dt = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return int(dt.timestamp() * 1000)
+
+
+def should_reset_apple_usage(
+    existing: dict[str, Any] | None,
+    decision: dict[str, Any],
+    notification_type: str | None,
+) -> bool:
+    """Reset included minutes on a new Apple period or a plan change.
+
+    Re-verifying the same transaction in the current period must not wipe usage.
+    """
+    if not existing:
+        return True
+    old_product = str(existing.get("apple_product_id") or "").strip()
+    new_product = str(decision.get("product_id") or "").strip()
+    product_changed = bool(old_product and new_product and old_product != new_product)
+    old_tx = str(existing.get("apple_transaction_id") or "").strip()
+    new_tx = str(decision.get("transaction_id") or "").strip()
+    tx_changed = bool(old_tx and new_tx and old_tx != new_tx)
+    old_end_ms = _parse_iso_ms(existing.get("current_period_end") or existing.get("expires_at"))
+    new_end_ms = decision.get("expires_date_ms")
+    try:
+        new_end_ms = int(new_end_ms) if new_end_ms is not None else None
+    except (TypeError, ValueError):
+        new_end_ms = None
+    period_advanced = bool(
+        old_end_ms is not None and new_end_ms is not None and new_end_ms > old_end_ms + 1000
+    )
+    if product_changed or tx_changed or period_advanced:
+        return True
+    # Duplicate DID_RENEW for the transaction already stored must not wipe usage again.
+    ntype = str(notification_type or "").strip().upper()
+    if ntype == "DID_RENEW" and not old_tx and not old_end_ms:
+        return True
+    return False
+
+
+def _sync_entitled_plan(
+    supabase: Any,
+    user_id: str,
+    decision: dict[str, Any],
+    now_iso: str,
+    *,
+    reset_usage: bool = False,
+) -> None:
     plan = decision["plan"]
     included = _included_minutes(decision)
     inbound_pct = 80
@@ -110,18 +170,30 @@ def _sync_entitled_plan(supabase: Any, user_id: str, decision: dict[str, Any], n
         outbound_pct = int(rows[0].get("outbound_percent") or outbound_pct)
     alloc_in = int((included * inbound_pct) / 100)
     alloc_out = included - alloc_in
+    payload = {
+        "user_id": user_id,
+        "billing_plan": plan["billing_plan"],
+        "allocated_inbound_minutes": alloc_in,
+        "allocated_outbound_minutes": alloc_out,
+        "inbound_percent": inbound_pct,
+        "outbound_percent": outbound_pct,
+        "overage_rate_cents": 0,
+        "payg_rate_cents": 0,
+        "updated_at": now_iso,
+    }
+    if reset_usage:
+        payload["used_inbound_minutes"] = 0
+        payload["used_outbound_minutes"] = 0
+        payload["period_reset_at"] = now_iso
+        logger.info(
+            "[apple] usage reset user_id=%s product_id=%s allocated_inbound=%s allocated_outbound=%s",
+            user_id,
+            decision.get("product_id"),
+            alloc_in,
+            alloc_out,
+        )
     supabase.table("user_plans").upsert(
-        {
-            "user_id": user_id,
-            "billing_plan": plan["billing_plan"],
-            "allocated_inbound_minutes": alloc_in,
-            "allocated_outbound_minutes": alloc_out,
-            "inbound_percent": inbound_pct,
-            "outbound_percent": outbound_pct,
-            "overage_rate_cents": 0,
-            "payg_rate_cents": 0,
-            "updated_at": now_iso,
-        },
+        payload,
         on_conflict="user_id",
     ).execute()
     supabase.table("users").update(
@@ -404,6 +476,7 @@ def apply_apple_subscription(
 
     now_iso = _now_iso()
     ntype = str(notification_type).strip().upper() if notification_type else None
+    reset_usage = bool(decision.get("entitled")) and should_reset_apple_usage(existing, decision, ntype)
     try:
         _save_subscription_row(
             supabase,
@@ -426,7 +499,7 @@ def apply_apple_subscription(
         return {"ok": False, "status_code": 500, "error": "Could not save the subscription."}
 
     if decision.get("entitled"):
-        _sync_entitled_plan(supabase, str(owner), decision, now_iso)
+        _sync_entitled_plan(supabase, str(owner), decision, now_iso, reset_usage=reset_usage)
     elif preserve:
         other = other_entitled_subscription(
             supabase,

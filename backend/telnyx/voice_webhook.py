@@ -18,6 +18,7 @@ from telnyx.payload_utils import extract_call_control_id, extract_call_party_num
 from telnyx.receptionist_lookup import get_receptionist_by_did_or_match
 from telnyx.webhook import validate_telnyx_webhook
 from voice.trace import mark_voice_event
+from voice.call_lifecycle import start_max_duration_watchdog
 
 logger = logging.getLogger(__name__)
 TELNYX_API = "https://api.telnyx.com/v2"
@@ -242,7 +243,9 @@ async def handle_voice_webhook(body: dict[str, Any], raw_body: bytes, headers: d
 
     # call.answered: send streaming_start (deferred from call.initiated), update call_logs
     if event_type == "call.answered" and call_control_id:
-        _update_call_log(supabase, call_control_id, {"status": "answered", "answered_at": datetime.now(timezone.utc).isoformat()})
+        answered_at = datetime.now(timezone.utc).isoformat()
+        _update_call_log(supabase, call_control_id, {"status": "answered", "answered_at": answered_at})
+        start_max_duration_watchdog(call_control_id, answered_at=answered_at)
         stream_url = _pop_pending_stream(call_control_id)
         if stream_url:
             await _send_streaming_start(call_control_id, stream_url)

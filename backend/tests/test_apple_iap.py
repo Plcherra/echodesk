@@ -290,6 +290,106 @@ def test_original_transaction_cannot_move_to_another_account():
     assert _sub(db)["user_id"] == "user-1"
 
 
+def test_apple_renewal_resets_used_minutes_and_sets_period_reset():
+    db = FakeDB()
+    apply_apple_subscription(db, _tx(), user_id="user-1", require_account_token=True, now_ms=NOW_MS)
+    db.tables["user_plans"][0]["used_inbound_minutes"] = 180
+    db.tables["user_plans"][0]["used_outbound_minutes"] = 20
+    db.tables["user_plans"][0]["period_reset_at"] = None
+    renewed_expiry = FUTURE_MS + 30 * 24 * 60 * 60 * 1000
+    renewed = apply_apple_subscription(
+        db,
+        _tx(
+            transaction_id="tx-2",
+            expires_date_ms=renewed_expiry,
+            purchase_date_ms=FUTURE_MS,
+            signed_date_ms=NOW_MS + 100,
+        ),
+        notification_type="DID_RENEW",
+        notification_uuid="note-renew",
+        now_ms=NOW_MS + 100,
+    )
+    assert renewed["entitled"] is True
+    plan = db.tables["user_plans"][0]
+    assert plan["used_inbound_minutes"] == 0
+    assert plan["used_outbound_minutes"] == 0
+    assert plan["period_reset_at"]
+    assert plan["allocated_inbound_minutes"] + plan["allocated_outbound_minutes"] == 250
+
+
+def test_apple_duplicate_did_renew_does_not_reset_used_minutes_twice():
+    db = FakeDB()
+    apply_apple_subscription(db, _tx(), user_id="user-1", require_account_token=True, now_ms=NOW_MS)
+    renewed_expiry = FUTURE_MS + 30 * 24 * 60 * 60 * 1000
+    apply_apple_subscription(
+        db,
+        _tx(
+            transaction_id="tx-2",
+            expires_date_ms=renewed_expiry,
+            purchase_date_ms=FUTURE_MS,
+            signed_date_ms=NOW_MS + 100,
+        ),
+        notification_type="DID_RENEW",
+        now_ms=NOW_MS + 100,
+    )
+    db.tables["user_plans"][0]["used_inbound_minutes"] = 12
+    apply_apple_subscription(
+        db,
+        _tx(
+            transaction_id="tx-2",
+            expires_date_ms=renewed_expiry,
+            purchase_date_ms=FUTURE_MS,
+            signed_date_ms=NOW_MS + 200,
+        ),
+        notification_type="DID_RENEW",
+        now_ms=NOW_MS + 200,
+    )
+    assert db.tables["user_plans"][0]["used_inbound_minutes"] == 12
+
+
+def test_apple_same_period_reverify_does_not_reset_used_minutes():
+    db = FakeDB()
+    apply_apple_subscription(db, _tx(), user_id="user-1", require_account_token=True, now_ms=NOW_MS)
+    db.tables["user_plans"][0]["used_inbound_minutes"] = 42
+    db.tables["user_plans"][0]["used_outbound_minutes"] = 3
+    again = apply_apple_subscription(
+        db,
+        _tx(signed_date_ms=NOW_MS + 5),
+        user_id="user-1",
+        require_account_token=True,
+        now_ms=NOW_MS + 5,
+    )
+    assert again["entitled"] is True
+    plan = db.tables["user_plans"][0]
+    assert plan["used_inbound_minutes"] == 42
+    assert plan["used_outbound_minutes"] == 3
+
+
+def test_apple_upgrade_reallocates_and_resets_used_minutes():
+    db = FakeDB()
+    apply_apple_subscription(db, _tx(), user_id="user-1", require_account_token=True, now_ms=NOW_MS)
+    db.tables["user_plans"][0]["used_inbound_minutes"] = 200
+    db.tables["user_plans"][0]["used_outbound_minutes"] = 50
+    upgraded = apply_apple_subscription(
+        db,
+        _tx(
+            transaction_id="tx-biz",
+            product_id="com.echodesk.sub.business.monthly",
+            signed_date_ms=NOW_MS + 20,
+        ),
+        user_id="user-1",
+        require_account_token=True,
+        now_ms=NOW_MS + 20,
+    )
+    assert upgraded["entitled"] is True
+    plan = db.tables["user_plans"][0]
+    assert plan["allocated_inbound_minutes"] + plan["allocated_outbound_minutes"] == 1500
+    assert plan["used_inbound_minutes"] == 0
+    assert plan["used_outbound_minutes"] == 0
+    assert plan["period_reset_at"]
+    assert _user(db)["billing_plan_metadata"]["included_minutes"] == 1500
+
+
 def test_renewal_extends_and_stale_notification_is_ignored():
     db = FakeDB()
     apply_apple_subscription(db, _tx(), user_id="user-1", require_account_token=True, now_ms=NOW_MS)

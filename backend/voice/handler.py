@@ -26,6 +26,11 @@ from voice.pipeline import run_voice_pipeline
 from prompts.fetch import ReceptionistPrompt, get_cached_prompt, fetch_prompt
 from voice_presets import resolve_tts_voice
 from voice.trace import mark_voice_event
+from voice.call_lifecycle import (
+    conversation_already_ended,
+    request_call_hangup,
+    start_max_duration_watchdog,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -79,6 +84,38 @@ async def handle_voice_stream_connection(ws: WebSocket) -> None:
             except Exception:
                 pass
         active_by_call_sid[call_sid] = ws
+
+    if call_sid:
+        answered_at = None
+        try:
+            supabase = create_service_role_client()
+            row = (
+                supabase.table("call_logs")
+                .select("answered_at")
+                .eq("call_control_id", call_sid)
+                .limit(1)
+                .execute()
+            )
+            if row.data and isinstance(row.data[0], dict):
+                answered_at = row.data[0].get("answered_at")
+        except Exception as exc:
+            logger.debug("[voice/stream] answered_at lookup failed call_sid=%s: %s", call_sid, exc)
+        start_max_duration_watchdog(call_sid, answered_at=answered_at)
+
+        if conversation_already_ended(call_sid):
+            logger.warning(
+                "[voice/stream] reconnect after conversation ended; hanging up call_sid=%s",
+                call_sid,
+            )
+            mark_voice_event(call_sid, "reconnect_after_conversation_ended")
+            await request_call_hangup(call_sid, reason="reconnect_after_ended")
+            if call_sid and active_by_call_sid.get(call_sid) == ws:
+                active_by_call_sid.pop(call_sid, None)
+            try:
+                await ws.close(code=1000, reason="Conversation already ended")
+            except Exception:
+                pass
+            return
 
     # Initial silence
     await send_media(ws, SILENCE_PACKET)

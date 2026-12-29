@@ -88,6 +88,11 @@ class Settings(BaseSettings):
     voice_combine_consent_and_greeting: bool = True  # Env: VOICE_COMBINE_CONSENT_AND_GREETING
     voice_debounce_ms: int = 1200  # Env: VOICE_DEBOUNCE_MS
     voice_debounce_fallback_ms: int = 800  # Env: VOICE_DEBOUNCE_FALLBACK_MS
+    # Silence / dead-air: prompt, then hang up. Env: VOICE_SILENCE_PROMPT_SECONDS / VOICE_SILENCE_HANGUP_SECONDS
+    voice_silence_prompt_seconds: float = 20.0
+    voice_silence_hangup_seconds: float = 45.0
+    # Hard max connected duration. Env: VOICE_MAX_CALL_DURATION_SECONDS
+    voice_max_call_duration_seconds: int = 1800
     # Retries
     tts_google_max_retries: int = 5  # Env: TTS_GOOGLE_MAX_RETRIES
     tts_google_retry_base_seconds: float = 0.5  # Env: TTS_GOOGLE_RETRY_BASE_SECONDS

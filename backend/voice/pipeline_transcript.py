@@ -133,6 +133,60 @@ def is_farewell_courtesy_intent(text: str) -> bool:
     return False
 
 
+def is_caller_done_intent(text: str) -> bool:
+    """Caller is wrapping up, including phrases the farewell matcher does not catch."""
+    if is_farewell_courtesy_intent(text):
+        return True
+    norm = normalize_for_whitelist(text)
+    if not norm:
+        return False
+    return any(
+        p in norm
+        for p in (
+            "that's all",
+            "thats all",
+            "that is all",
+            "that's it",
+            "thats it",
+            "nothing else",
+            "no that's all",
+            "i'm done",
+            "im done",
+            "we're done",
+            "were done",
+            "end the call",
+            "hang up",
+        )
+    )
+
+
+def is_assistant_closing_reply(text: str) -> bool:
+    """Assistant clearly ending the call after a goodbye."""
+    norm = normalize_for_whitelist(text)
+    if not norm:
+        return False
+    return any(
+        p in norm
+        for p in (
+            "goodbye",
+            "good bye",
+            "bye bye",
+            "take care",
+            "have a great",
+            "have a good",
+            "talk soon",
+            "talk to you later",
+        )
+    ) or bool(re.search(r"\bbye\b", norm))
+
+
+def should_hangup_after_assistant_reply(user_text: str, assistant_text: str) -> bool:
+    """Hang up when the caller said goodbye or the assistant clearly closed the call."""
+    if is_farewell_courtesy_intent(user_text) or is_caller_done_intent(user_text):
+        return True
+    return is_assistant_closing_reply(assistant_text) and is_caller_done_intent(user_text)
+
+
 def is_post_booking_followup_message(text: str) -> bool:
     """Common follow-up after booking; should not sit in debounce limbo."""
     norm = normalize_for_whitelist(text)
