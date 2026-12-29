@@ -144,7 +144,8 @@ def test_daypart_narrowing_keeps_day_context_without_llm():
     assert result.tool_name is None
     assert result.reason == "daypart_narrowing"
     reply = (result.reply or "").lower()
-    assert "tomorrow morning" in reply
+    assert "saturday, april 11th" in reply
+    assert "morning" in reply
     assert "9" in reply and "10" in reply
     assert "2" not in reply.split("which")[0]  # no afternoon 2pm slot listed
 
@@ -166,7 +167,8 @@ def test_daypart_narrowing_afternoon_lists_afternoon_slots():
     assert result.handled is True
     assert result.reason == "daypart_narrowing"
     reply = (result.reply or "").lower()
-    assert "tomorrow afternoon" in reply
+    assert "saturday, april 11th" in reply
+    assert "afternoon" in reply
     assert "2" in reply or "3" in reply or "14" in reply or "15" in reply
 
 

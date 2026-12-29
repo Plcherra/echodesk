@@ -59,7 +59,7 @@ CALENDAR_TOOLS = [
         "type": "function",
         "function": {
             "name": "create_appointment",
-            "description": "Create a new appointment/booking in the calendar. Use after the caller has chosen a time slot. If the service requires a location, you must collect and pass location_type and location_text or customer_address before calling. After success: give ONE concise spoken confirmation, e.g. \"Done — you're booked for tomorrow at 2 PM.\" Do not repeat extra metadata (event ID, link, etc). Do not read follow-up message content aloud—that is sent via SMS.",
+            "description": "Create a new appointment/booking in the calendar. Use after the caller has chosen a time slot and given their name. If the service requires a location, you must collect and pass location_type and location_text or customer_address before calling. Set summary to include their name, e.g. \"Appointment – Pedro\". After success: give ONE concise spoken confirmation with name, weekday, date, and time, e.g. \"You're all set, Pedro — Friday, January 1st at 12 PM.\" Do not repeat extra metadata (event ID, link, etc). Do not read follow-up message content aloud—that is sent via SMS.",
             "parameters": {
                 "type": "object",
                 "properties": {

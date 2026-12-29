@@ -16,8 +16,10 @@ from voice.pipeline_transcript import (
     is_availability_intent,
     is_courtesy_how_are_you,
     is_smalltalk_greeting,
+    looks_like_noon_mishearing,
     normalize_for_whitelist,
 )
+from voice.receptionist_booking import spoken_clock_time
 from voice.slot_selection import (
     SlotResolution,
     offered_slots_match_request_date,
@@ -119,9 +121,12 @@ def resolve_deterministic_turn(
             reason="clarify_bare_hour",
         )
 
+    slot_context = recent_offered_slots_present(offered_slots_state)
     date_hint = extract_date_text_hint(user_text)
-    time_hint = extract_time_hint(user_text)
-    if use_calendar and time_hint and not date_hint and is_availability_intent(user_text):
+    time_hint = extract_time_hint(user_text, slot_context=slot_context)
+    if use_calendar and time_hint and not date_hint and (
+        is_availability_intent(user_text) or looks_like_noon_mishearing(user_text)
+    ):
         prior_date = str(offered_slots_state.get("last_date_text") or "").strip()
         if prior_date:
             return DeterministicTurnResult(
@@ -137,6 +142,19 @@ def resolve_deterministic_turn(
             reply=f"Sure — which day should I check for {time_hint}?",
             reason="clarify_time_without_date",
         )
+
+    if use_calendar and slot_context and not time_hint and looks_like_noon_mishearing(user_text):
+        noon_slots = []
+        for slot in (offered_slots_state.get("exact_slots") or offered_slots_state.get("suggested_slots") or []):
+            clock = spoken_clock_time(str(slot))
+            if clock == "12 PM":
+                noon_slots.append(slot)
+        if len(noon_slots) == 1:
+            return DeterministicTurnResult(
+                handled=True,
+                reply="Did you mean noon, 12 PM?",
+                reason="confirm_noon_guess",
+            )
 
     # Daypart narrowing against the slots we just offered (e.g. we said "morning and
     # afternoon", caller replies "mornings"). Filter the already-offered slots to that

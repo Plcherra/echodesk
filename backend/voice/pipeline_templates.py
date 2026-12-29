@@ -10,6 +10,14 @@ from typing import Any, Optional
 
 from telnyx.sms_delivery_registry import get_delivery_status
 from voice.pipeline_transcript import is_post_booking_followup_message, normalize_for_whitelist
+from voice.receptionist_booking import (
+    booking_confirmation_reply,
+    booking_start_from_result,
+    first_slot_datetime,
+    holiday_mention,
+    is_relative_date_phrase,
+    spoken_weekday_date,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -139,28 +147,36 @@ def _compact_range_spoken(slots: list[str]) -> str:
     return f"{to_spoken_slot(a.isoformat())} to {to_spoken_slot(b.isoformat())}"
 
 
+def _day_phrase(day_text: str) -> str:
+    label = (day_text or "").strip() or "that day"
+    if label.lower().startswith(("on ", "for ")):
+        return label
+    return f"on {label}"
+
+
 def _availability_reply_bucket_first(day_text: str, slots: list[str], periods_norm: list[str]) -> str:
     """Ask for a clock time; hint coverage (full day vs morning/afternoon/evening only).
 
     Prefer "what time?" over forcing a morning/afternoon choice — callers can still
     answer with a daypart and daypart_narrowing_reply will list concrete times.
     """
+    day_phrase = _day_phrase(day_text)
     if len(periods_norm) >= 2:
         # Morning + afternoon (business-day coverage) → speak as full openings.
         period_set = {p.lower() for p in periods_norm}
         if {"morning", "afternoon"}.issubset(period_set) or len(period_set) >= 3:
-            return f"What time works for you? I have full openings {day_text}."
+            return f"What time works for you? I have full openings {day_phrase}."
         bucket = _openings_line_from_summary_periods(periods_norm)
-        return f"What time works for you? {bucket} {day_text}."
+        return f"What time works for you? {bucket} {day_phrase}."
     if len(periods_norm) == 1:
         p = periods_norm[0]
         span = _compact_range_spoken(slots)
         if span:
             return (
-                f"What time works for you? I only have {p} openings {day_text}, "
+                f"What time works for you? I only have {p} openings {day_phrase}, "
                 f"around {span}."
             )
-        return f"What time works for you? I only have {p} openings {day_text}."
+        return f"What time works for you? I only have {p} openings {day_phrase}."
     return f"What time works for you? I found {slots_sentence(slots)} for {day_text}."
 
 
@@ -171,26 +187,18 @@ _CLOCK_TIME_IN_LABEL_RE = re.compile(
 
 
 def clean_spoken_date_label(day_text: str, slots: list[str] | None = None) -> str:
-    """Return a date-only label. Never keep a clock time in a daypart phrase."""
+    """Return a date-only label. Prefer the resolved weekday + date from offered slots."""
+    slot_dt = first_slot_datetime(slots)
+    if slot_dt is not None:
+        return spoken_weekday_date(slot_dt)
     raw = " ".join((day_text or "").split())
     cleaned = _CLOCK_TIME_IN_LABEL_RE.sub("", raw).strip(" ,")
     cleaned = re.sub(r"T\d{2}:\d{2}.*$", "", cleaned).strip(" ,")
     iso_only = bool(re.fullmatch(r"\d{4}-\d{2}-\d{2}", cleaned or ""))
-    if cleaned and cleaned.lower() != "that day" and not iso_only:
+    if iso_only:
+        return spoken_weekday_date(cleaned) or cleaned
+    if cleaned and cleaned.lower() != "that day" and not is_relative_date_phrase(cleaned):
         return cleaned
-    for slot in slots or []:
-        try:
-            dt = datetime.fromisoformat(str(slot).replace("Z", "+00:00"))
-        except (ValueError, TypeError):
-            continue
-        suffix = "th"
-        if dt.day % 10 == 1 and dt.day != 11:
-            suffix = "st"
-        elif dt.day % 10 == 2 and dt.day != 12:
-            suffix = "nd"
-        elif dt.day % 10 == 3 and dt.day != 13:
-            suffix = "rd"
-        return f"{dt.strftime('%A')}, {dt.strftime('%B')} {dt.day}{suffix}"
     return cleaned
 
 
@@ -229,7 +237,11 @@ def daypart_narrowing_reply(daypart: str, offered_slots_state: dict[str, Any]) -
     if in_bucket:
         in_bucket.sort()
         when = f"{day_text} {daypart}" if day_text and day_text != "that day" else f"the {daypart}"
-        return f"For {when}, I have {slots_sentence(in_bucket)}. Which works best?"
+        reply = f"For {when}, I have {slots_sentence(in_bucket)}. Which works best?"
+        holiday = holiday_mention(first_slot_datetime(slots))
+        if holiday:
+            return f"{reply} {holiday}"
+        return reply
 
     # Nothing in that bucket — steer to the dayparts that do have openings.
     others = [p for p in _infer_summary_periods_from_slots(slots) if p != daypart]
@@ -264,22 +276,12 @@ def truth_aware_sms_line(voice_session: dict[str, Any] | None) -> str:
     if not sms.get("attempted"):
         return ""
     if not sms.get("api_accepted"):
-        return " I wasn't able to send a confirmation text—please save this time or call back if anything changes."
+        return "I wasn't able to send a confirmation text."
     msg_id = (sms.get("telnyx_message_id") or "").strip()
     delivery = get_delivery_status(msg_id) if msg_id else None
     if delivery == "delivery_failed":
-        if sms.get("from_number_is_toll_free"):
-            return (
-                " A confirmation text didn't go through—if you're expecting SMS, toll-free numbers often need "
-                "verification with your carrier provider first."
-            )
-        return " A confirmation text didn't go through—please save this time or call us if you need to change it."
-    if delivery in ("delivered",):
-        return " You should get a confirmation text shortly."
-    return (
-        " I'll also send a confirmation text if messaging delivery goes through—if you don't see it, "
-        "your appointment is still booked."
-    )
+        return "A confirmation text didn't go through."
+    return "I'll text you a confirmation."
 
 
 def deterministic_farewell_reply(user_text: str) -> str:
@@ -313,6 +315,17 @@ def _tool_failure_reply(
 
     if error == "location_missing" and message:
         return message
+
+    if error == "name_required":
+        return "Can I have your name for the appointment?"
+
+    if error == "holiday_confirm_required":
+        start = (parsed.get("start_time") or parsed.get("start") or "").strip()
+        mention = holiday_mention(start) or (parsed.get("message") or "").strip()
+        when = spoken_weekday_date(start)
+        if mention and when:
+            return f"{when} is a holiday. {mention}"
+        return mention or "That's a holiday — still want it?"
 
     if error == "date_missing":
         if tool_name == "check_availability":
@@ -382,9 +395,16 @@ def template_from_tool_result(
     if tool_name == "check_availability":
         slots = parsed.get("exact_slots") or parsed.get("suggested_slots") or []
         if slots:
-            day_text = requested_date or "that day"
+            day_text = clean_spoken_date_label(requested_date or "", slots) or requested_date or "that day"
+            holiday = holiday_mention(first_slot_datetime(slots) or requested_date)
             if requested_time and parsed.get("slot_available") is True:
-                return f"Yes, {requested_time} {day_text} is available. Would you like me to book it?"
+                reply = f"Yes, {requested_time} on {day_text} is available. Would you like me to book it?"
+                if holiday:
+                    reply = f"Yes, {requested_time} on {day_text} is available. {holiday}"
+                    vs = voice_session if isinstance(voice_session, dict) else None
+                    if vs is not None:
+                        vs["holiday_mentioned"] = True
+                return reply
             if requested_time and parsed.get("slot_available") is False:
                 if parsed.get("outside_hours") is True:
                     return (
@@ -393,12 +413,19 @@ def template_from_tool_result(
                     )
                 return f"I don't see {requested_time} available. I found {slots_sentence(slots)}. Which works best?"
             if list_exact_times:
-                return f"I found {slots_sentence(slots)} for {day_text}. Which works best?"
-            periods = parsed.get("summary_periods") if isinstance(parsed.get("summary_periods"), list) else []
-            periods_norm = [p.lower() for p in periods if isinstance(p, str)]
-            if not periods_norm:
-                periods_norm = _infer_summary_periods_from_slots(slots)
-            return _availability_reply_bucket_first(day_text, slots, periods_norm)
+                reply = f"I found {slots_sentence(slots)} for {day_text}. Which works best?"
+            else:
+                periods = parsed.get("summary_periods") if isinstance(parsed.get("summary_periods"), list) else []
+                periods_norm = [p.lower() for p in periods if isinstance(p, str)]
+                if not periods_norm:
+                    periods_norm = _infer_summary_periods_from_slots(slots)
+                reply = _availability_reply_bucket_first(day_text, slots, periods_norm)
+            if holiday:
+                vs = voice_session if isinstance(voice_session, dict) else None
+                if vs is not None:
+                    vs["holiday_mentioned"] = True
+                return f"{reply} {holiday}"
+            return reply
         if requested_time and parsed.get("outside_hours") is True:
             return (
                 f"We're not open at {requested_time}. "
@@ -407,17 +434,16 @@ def template_from_tool_result(
         return "I don't have open slots in that window. Want me to check another day?"
 
     if tool_name == "create_appointment":
-        start = (parsed.get("start_time") or "").strip()
+        start = booking_start_from_result(parsed)
         sms_line = truth_aware_sms_line(voice_session)
-        if start:
-            base = f"You're all set for {to_spoken_slot(start)}."
-            return base + sms_line if sms_line else base
-        if requested_time:
-            date_part = requested_date or "that day"
-            base = f"You're all set for {requested_time} {date_part}."
-            return base + sms_line if sms_line else base
-        base = "You're all set."
-        return base + sms_line if sms_line else base
+        vs = voice_session if isinstance(voice_session, dict) else {}
+        caller_name = (vs.get("caller_name") or parsed.get("caller_name") or "").strip() or None
+        if not start and requested_time:
+            date_part = clean_spoken_date_label(requested_date or "", None) or requested_date or "that day"
+            name_bit = f", {caller_name}" if caller_name else ""
+            base = f"You're all set{name_bit} — {date_part} at {requested_time}."
+            return f"{base} {sms_line}".strip() if sms_line else base
+        return booking_confirmation_reply(start=start or None, caller_name=caller_name, sms_line=sms_line)
     return None
 
 
@@ -428,6 +454,11 @@ def deterministic_post_booking_reply(user_text: str, voice_session: dict[str, An
     if not is_post_booking_followup_message(user_text):
         return None
     sms_line = truth_aware_sms_line(voice_session).strip()
+    start = (voice_session.get("booked_start") or "").strip() or None
+    caller_name = (voice_session.get("caller_name") or "").strip() or None
+    recap = booking_confirmation_reply(start=start, caller_name=caller_name, sms_line=sms_line)
+    if recap != "You're all set.":
+        return recap
     if sms_line:
-        return f"You're all set.{sms_line}"
+        return f"You're all set. {sms_line}"
     return "You're all set. If anything changes, just call us back."

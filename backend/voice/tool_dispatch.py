@@ -9,6 +9,15 @@ from typing import Any, Awaitable, Callable, Optional
 
 from voice.calendar_tools import call_calendar_tool
 from voice.pipeline_templates import clean_spoken_date_label
+from voice.receptionist_booking import (
+    apply_caller_name_to_booking_args,
+    booking_start_from_result,
+    extract_caller_name,
+    first_slot_datetime,
+    holiday_mention,
+    spoken_weekday_date,
+    us_holiday_name,
+)
 from voice.slot_selection import invalidate_stale_offered_slots
 from voice.tts_facade import generate_and_send_tts
 from voice.trace import mark_voice_event
@@ -118,6 +127,44 @@ def make_calendar_tool_exec(
                 if requested:
                     invalidate_stale_offered_slots(offered_slots_state, requested)
 
+            vs = config.get("voice_session") if isinstance(config.get("voice_session"), dict) else None
+            if name == "create_appointment" and isinstance(vs, dict):
+                extracted = extract_caller_name(str(normalized.get("caller_name") or ""), awaiting_name=False)
+                if extracted and not vs.get("caller_name"):
+                    vs["caller_name"] = extracted
+                start_for_holiday = (
+                    (normalized.get("start_time") or "").strip()
+                    or (normalized.get("date_text") or "").strip()
+                )
+                holiday = us_holiday_name(start_for_holiday) or us_holiday_name(
+                    first_slot_datetime(
+                        offered_slots_state.get("exact_slots") or offered_slots_state.get("suggested_slots") or []
+                    )
+                )
+                if holiday and not vs.get("holiday_confirmed") and not vs.get("holiday_mentioned"):
+                    vs["awaiting_holiday_confirm"] = True
+                    vs["pending_booking"] = dict(normalized)
+                    vs["holiday_mentioned"] = True
+                    result = json.dumps({
+                        "success": False,
+                        "error": "holiday_confirm_required",
+                        "start_time": start_for_holiday,
+                        "holiday": holiday,
+                        "message": holiday_mention(start_for_holiday) or f"That's {holiday} — still want it?",
+                    })
+                    return result
+                if not (vs.get("caller_name") or "").strip():
+                    vs["awaiting_caller_name"] = True
+                    vs["pending_booking"] = dict(normalized)
+                    result = json.dumps({
+                        "success": False,
+                        "error": "name_required",
+                        "message": "Can I have your name for the appointment?",
+                    })
+                    return result
+                normalized = apply_caller_name_to_booking_args(normalized, vs.get("caller_name"))
+                key = (name, json.dumps(normalized, sort_keys=True, separators=(",", ":")))
+
             if name == "create_appointment":
                 has_start = bool(normalized.get("start_time") or normalized.get("date_text"))
                 has_duration = bool(normalized.get("duration_minutes"))
@@ -205,6 +252,10 @@ def make_calendar_tool_exec(
                         cleaned = clean_spoken_date_label(dt, slots if isinstance(slots, list) else [])
                         if cleaned:
                             offered_slots_state["last_date_text"] = cleaned
+                        slot_dt = first_slot_datetime(slots if isinstance(slots, list) else [])
+                        if slot_dt is not None:
+                            offered_slots_state["resolved_date"] = slot_dt.date().isoformat()
+                            offered_slots_state["spoken_date"] = spoken_weekday_date(slot_dt)
                 except (json.JSONDecodeError, TypeError):
                     pass
             if name == "create_appointment" and result:
@@ -230,6 +281,13 @@ def make_calendar_tool_exec(
                         vs = config.get("voice_session")
                         if isinstance(vs, dict):
                             vs["booking_completed"] = True
+                            vs["just_booked"] = True
+                            vs["awaiting_caller_name"] = False
+                            vs["awaiting_holiday_confirm"] = False
+                            vs.pop("pending_booking", None)
+                            start_iso = booking_start_from_result(parsed) or (normalized.get("start_time") or "")
+                            if start_iso:
+                                vs["booked_start"] = start_iso
                 except (json.JSONDecodeError, TypeError):
                     pass
             tool_cache[key] = result

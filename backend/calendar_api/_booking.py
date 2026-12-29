@@ -851,6 +851,7 @@ def handle_create_appointment(
         "event_id": event.get("id"),
         "html_link": event.get("htmlLink"),
         "start": event.get("start", {}).get("dateTime") or event.get("start", {}).get("date"),
+        "start_time": event.get("start", {}).get("dateTime") or event.get("start", {}).get("date") or start_iso,
         "end": event.get("end", {}).get("dateTime") or event.get("end", {}).get("date"),
         "summary": event.get("summary"),
         "followup_mode": followup.get("followup_mode"),

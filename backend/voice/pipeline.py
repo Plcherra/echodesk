@@ -5,6 +5,7 @@ and tool execution to tool_dispatch.
 """
 
 import asyncio
+import json
 import logging
 import re
 import time
@@ -39,7 +40,15 @@ from voice.pipeline_templates import (
     deterministic_post_booking_reply,
     log_availability_guard,
     template_from_tool_result,
+    truth_aware_sms_line,
     unavailable_requested_time_reply,
+)
+from voice.receptionist_booking import (
+    booking_confirmation_reply,
+    extract_caller_name,
+    is_affirmative_reply,
+    is_declining_reply,
+    rewrite_relative_dates_in_reply,
 )
 from supabase_client import create_service_role_client
 from voice.pipeline_transcript import (
@@ -373,11 +382,25 @@ async def run_voice_pipeline(
         last_caller_speech_mono = time.monotonic()
         silence_prompt_played = False
 
+    async def _wait_for_farewell_playback() -> None:
+        """Wait until farewell audio should have finished playing on the Telnyx leg."""
+        seconds = float(config.get("last_tts_playback_seconds") or 0.0)
+        if seconds <= 0:
+            return
+        wait_for = min(seconds + 0.35, 12.0)
+        logger.info(
+            "[voice/stream] waiting for farewell playback call_control_id=%s seconds=%.2f",
+            config.get("call_control_id"),
+            wait_for,
+        )
+        await asyncio.sleep(wait_for)
+
     async def _close_after_goodbye(reason: str) -> None:
         nonlocal conversation_closing
         if conversation_closing:
             return
         conversation_closing = True
+        await _wait_for_farewell_playback()
         logger.info(
             "[voice/stream] conversation complete; hanging up call_control_id=%s reason=%s",
             config.get("call_control_id"),
@@ -511,6 +534,98 @@ async def run_voice_pipeline(
                 await _close_after_goodbye("farewell")
                 return
 
+            vs_early = config.get("voice_session") if isinstance(config.get("voice_session"), dict) else {}
+            calendar_ready = bool(
+                config.get("receptionist_id")
+                and config.get("voice_server_api_key")
+                and config.get("voice_server_base_url")
+            )
+            captured_name = extract_caller_name(
+                user_text or "",
+                awaiting_name=bool(vs_early.get("awaiting_caller_name")),
+            )
+            if captured_name:
+                vs_early["caller_name"] = captured_name
+
+            if user_text and vs_early.get("awaiting_holiday_confirm"):
+                history.append({"role": "user", "content": user_text})
+                _record_spoken("user", user_text)
+                if is_declining_reply(user_text):
+                    vs_early["awaiting_holiday_confirm"] = False
+                    vs_early.pop("pending_booking", None)
+                    reply = "No problem. What other day works for you?"
+                elif is_affirmative_reply(user_text) or captured_name:
+                    vs_early["awaiting_holiday_confirm"] = False
+                    vs_early["holiday_confirmed"] = True
+                    reply = None
+                    pending = vs_early.get("pending_booking") if isinstance(vs_early.get("pending_booking"), dict) else None
+                    if pending and calendar_ready:
+                        tool_exec = make_calendar_tool_exec(
+                            config=config,
+                            on_audio=on_audio,
+                            on_error=on_error,
+                            tts_failure_logged=tts_failure_logged,
+                            offered_slots_state=offered_slots_state,
+                        )
+                        booked = await tool_exec("create_appointment", pending)
+                        reply = template_from_tool_result(
+                            "create_appointment",
+                            booked,
+                            requested_date=offered_slots_state.get("last_date_text"),
+                            requested_time=None,
+                            voice_session=vs_early,
+                        )
+                    reply = reply or "Can I have your name for the appointment?"
+                else:
+                    reply = "That's a holiday — still want that appointment?"
+                if reply:
+                    history.append({"role": "assistant", "content": reply})
+                    _record_spoken("assistant", reply)
+                    await generate_and_send_tts(
+                        reply, config, on_audio, on_error,
+                        _tts_failure_logged=tts_failure_logged,
+                        trace_label="holiday_confirm",
+                    )
+                    return
+
+            if user_text and vs_early.get("awaiting_caller_name"):
+                history.append({"role": "user", "content": user_text})
+                _record_spoken("user", user_text)
+                if captured_name:
+                    vs_early["awaiting_caller_name"] = False
+                    pending = vs_early.get("pending_booking") if isinstance(vs_early.get("pending_booking"), dict) else None
+                    reply = None
+                    if pending:
+                        tool_exec = make_calendar_tool_exec(
+                            config=config,
+                            on_audio=on_audio,
+                            on_error=on_error,
+                            tts_failure_logged=tts_failure_logged,
+                            offered_slots_state=offered_slots_state,
+                        )
+                        booked = await tool_exec("create_appointment", pending)
+                        reply = template_from_tool_result(
+                            "create_appointment",
+                            booked,
+                            requested_date=offered_slots_state.get("last_date_text"),
+                            requested_time=None,
+                            voice_session=vs_early,
+                        )
+                    reply = reply or booking_confirmation_reply(
+                        start=vs_early.get("booked_start"),
+                        caller_name=captured_name,
+                    )
+                else:
+                    reply = "Can I have your name for the appointment?"
+                history.append({"role": "assistant", "content": reply})
+                _record_spoken("assistant", reply)
+                await generate_and_send_tts(
+                    reply, config, on_audio, on_error,
+                    _tts_failure_logged=tts_failure_logged,
+                    trace_label="caller_name",
+                )
+                return
+
             identity_reply = _deterministic_identity_reply(user_text, config)
             if identity_reply:
                 history.append({"role": "user", "content": user_text})
@@ -548,7 +663,11 @@ async def run_voice_pipeline(
                         user_text[:120],
                     )
             explicit_datetime_request = bool(
-                extract_date_text_hint(user_text or "") and extract_time_hint(user_text or "")
+                extract_date_text_hint(user_text or "")
+                and extract_time_hint(
+                    user_text or "",
+                    slot_context=recent_offered_slots_present(offered_slots_state),
+                )
             )
             if (
                 user_text
@@ -588,7 +707,10 @@ async def run_voice_pipeline(
                 and use_calendar
             )
 
-            requested_time_hint = extract_time_hint(user_text or "")
+            requested_time_hint = extract_time_hint(
+                user_text or "",
+                slot_context=recent_offered_slots_present(offered_slots_state),
+            )
             if (
                 use_calendar
                 and slot_pre_attempted
@@ -826,6 +948,35 @@ async def run_voice_pipeline(
                     trace_commit_id=cid,
                 )
 
+            vs_after = config.get("voice_session") if isinstance(config.get("voice_session"), dict) else {}
+            offered = offered_slots_state.get("exact_slots") or offered_slots_state.get("suggested_slots") or []
+            if vs_after.get("just_booked"):
+                response = booking_confirmation_reply(
+                    start=vs_after.get("booked_start"),
+                    caller_name=vs_after.get("caller_name"),
+                    sms_line=truth_aware_sms_line(vs_after).strip(),
+                )
+                vs_after["just_booked"] = False
+            elif vs_after.get("awaiting_holiday_confirm"):
+                pending_start = ""
+                pending = vs_after.get("pending_booking")
+                if isinstance(pending, dict):
+                    pending_start = (pending.get("start_time") or pending.get("date_text") or "").strip()
+                response = template_from_tool_result(
+                    "create_appointment",
+                    json.dumps({
+                        "success": False,
+                        "error": "holiday_confirm_required",
+                        "start_time": pending_start,
+                    }),
+                    requested_date=offered_slots_state.get("last_date_text"),
+                    requested_time=None,
+                    voice_session=vs_after,
+                ) or response
+            elif vs_after.get("awaiting_caller_name"):
+                response = "Can I have your name for the appointment?"
+            else:
+                response = rewrite_relative_dates_in_reply(response, offered if isinstance(offered, list) else [])
             history.append({"role": "assistant", "content": response})
             _record_spoken("assistant", response)
             if use_calendar and offered_slots_state:
