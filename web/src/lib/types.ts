@@ -119,9 +119,26 @@ export function defaultHours(): WeeklyHours {
 }
 
 export const VOICE_PRESETS = [
-  { key: "friendly_warm", label: "Friendly & Warm" },
-  { key: "professional_calm", label: "Professional & Calm" },
-  { key: "premium_concierge", label: "Premium Concierge" },
-  { key: "energetic_upbeat", label: "Energetic & Upbeat" },
-  { key: "confident_clear", label: "Confident & Clear" },
+  { key: "chirp_hd_aoede", label: "Natural Female — Aoede" },
+  { key: "chirp_hd_kore", label: "Natural Female — Kore" },
+  { key: "chirp_hd_leda", label: "Natural Female — Leda" },
+  { key: "chirp_hd_zephyr", label: "Natural Female — Zephyr" },
+  { key: "chirp_hd_charon", label: "Natural Male — Charon" },
+  { key: "chirp_hd_orus", label: "Natural Male — Orus" },
+  { key: "chirp_hd_puck", label: "Natural Male — Puck" },
+  { key: "chirp_hd_fenrir", label: "Natural Male — Fenrir" },
 ] as const;
+
+const LEGACY_PRESET_TO_CHIRP: Record<string, string> = {
+  friendly_warm: "chirp_hd_aoede",
+  professional_calm: "chirp_hd_kore",
+  premium_concierge: "chirp_hd_charon",
+  energetic_upbeat: "chirp_hd_puck",
+  confident_clear: "chirp_hd_fenrir",
+};
+
+export function canonicalizeVoicePresetKey(key: string | null | undefined): string {
+  const raw = (key || "").trim();
+  if (VOICE_PRESETS.some((preset) => preset.key === raw)) return raw;
+  return LEGACY_PRESET_TO_CHIRP[raw] || "chirp_hd_kore";
+}

@@ -37,7 +37,7 @@ export const DEMO_RECEPTIONIST: Receptionist = {
   greeting: "Thanks for calling Maple & Co. This is Ava. How can I help you today?",
   systemPrompt: "You book haircuts, color, and consultations. Confirm the service, the stylist if they have one, and the time.",
   extraInstructions: "Last appointment starts at 6pm. Mention street parking on Grove.",
-  voicePresetKey: "friendly_warm",
+  voicePresetKey: "chirp_hd_aoede",
   voiceCloneId: null,
   assistantIdentity: "Ava at Maple & Co.",
   bookableHours: defaultHours(),

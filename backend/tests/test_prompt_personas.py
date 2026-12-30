@@ -66,6 +66,8 @@ def test_voice_preset_infers_matching_persona() -> None:
     assert infer_persona_key_from_voice_preset("professional_calm") == "professional_office"
     assert infer_persona_key_from_voice_preset("friendly_warm") == "warm_local_service"
     assert infer_persona_key_from_voice_preset("premium_concierge") == "premium_concierge"
+    assert infer_persona_key_from_voice_preset("chirp_hd_kore") == "professional_office"
+    assert infer_persona_key_from_voice_preset("chirp_hd_aoede") == "warm_local_service"
     assert infer_persona_key_from_voice_preset("unknown") == "warm_local_service"
 
 

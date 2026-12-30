@@ -20,6 +20,7 @@ from voice_presets import (
     DEFAULT_PRESET_KEY,
     PRESET_KEYS,
     PREVIEW_SAMPLE_TEXT,
+    canonicalize_preset_key,
     get_preset,
     infer_preset_key_from_voice_id,
     list_presets_for_api,
@@ -917,8 +918,8 @@ async def create_receptionist(request: Request):
     # - valid key -> use it
     # - invalid key -> default preset (avoid silent/surprising behavior)
     # - missing key -> legacy path (keep raw voice_id if provided)
-    if voice_preset_key and voice_preset_key not in PRESET_KEYS:
-        voice_preset_key = DEFAULT_PRESET_KEY
+    if voice_preset_key:
+        voice_preset_key = canonicalize_preset_key(voice_preset_key) or DEFAULT_PRESET_KEY
 
     voice_id = resolve_voice_id(voice_preset_key, raw_voice_id)
     if not voice_id:
@@ -1291,7 +1292,11 @@ async def get_receptionist(request: Request, receptionist_id: str):
     if not r.data:
         return JSONResponse({"error": "Receptionist not found"}, status_code=404)
     data = r.data
-    if not (data.get("voice_preset_key") or "").strip():
+    stored_key = (data.get("voice_preset_key") or "").strip() or None
+    canonical = canonicalize_preset_key(stored_key)
+    if canonical:
+        data["voice_preset_key"] = canonical
+    elif not stored_key:
         inferred = infer_preset_key_from_voice_id((data.get("voice_id") or "").strip() or None)
         if inferred:
             data["voice_preset_key"] = inferred
@@ -1476,6 +1481,7 @@ async def update_receptionist(request: Request, receptionist_id: str):
     if "voice_preset_key" in body:
         preset_key = (body.get("voice_preset_key") or "").strip() or None
         if preset_key:
+            preset_key = canonicalize_preset_key(preset_key) or DEFAULT_PRESET_KEY
             if preset_key not in PRESET_KEYS:
                 preset_key = DEFAULT_PRESET_KEY
             resolved = resolve_voice_id(preset_key, None)

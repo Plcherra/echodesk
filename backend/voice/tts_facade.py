@@ -15,6 +15,8 @@ from voice.tts_pronunciation import normalize_pronunciation_for_tts
 from voice.google_tts import (
     GoogleTtsSynthesizeOptions,
     assert_voice_allowed,
+    clamp_chirp_speaking_rate,
+    is_chirp3_hd_voice,
     synthesize_text_with_retry,
 )
 from voice.pocket_tts import PocketTtsError, pocket_enabled, pocket_health, synthesize as pocket_synthesize
@@ -196,6 +198,43 @@ async def _reserve_daily_chars(n: int, cap: int) -> bool:
         return True
 
 
+def speaking_rate_for_google_voice(voice_name: str) -> float:
+    """Chirp 3 HD uses VOICE_CHIRP_SPEAKING_RATE; Neural2 keeps GOOGLE_TTS_SPEAKING_RATE."""
+    if is_chirp3_hd_voice(voice_name):
+        return clamp_chirp_speaking_rate(settings.voice_chirp_speaking_rate)
+    return float(settings.google_tts_speaking_rate)
+
+
+def pitch_for_google_voice(voice_name: str) -> float | None:
+    """Chirp 3 HD does not support pitch; Neural2 keeps GOOGLE_TTS_PITCH."""
+    if is_chirp3_hd_voice(voice_name):
+        return None
+    return float(settings.google_tts_pitch)
+
+
+def cache_pitch_for_google_voice(voice_name: str) -> float:
+    pitch = pitch_for_google_voice(voice_name)
+    return 0.0 if pitch is None else pitch
+
+
+def google_tts_options_for_voice(
+    voice_name: str,
+    language_code: str,
+    *,
+    audio_encoding: str,
+    sample_rate_hertz: int,
+) -> GoogleTtsSynthesizeOptions:
+    """Per-family Google TTS request options (rate + pitch)."""
+    return GoogleTtsSynthesizeOptions(
+        language_code=language_code,
+        voice_name=voice_name,
+        speaking_rate=speaking_rate_for_google_voice(voice_name),
+        pitch=pitch_for_google_voice(voice_name),
+        audio_encoding=audio_encoding,
+        sample_rate_hertz=sample_rate_hertz,
+    )
+
+
 def _truncate_text(text: str, max_chars: int) -> str:
     t = text or ""
     if len(t) <= max_chars:
@@ -281,11 +320,9 @@ async def _google_synthesize_to_mulaw(
         allow_premium_tiers=settings.google_tts_allow_premium_tiers,
     )
     lang = voice.google_language_code
-    opts = GoogleTtsSynthesizeOptions(
-        language_code=lang,
-        voice_name=vname,
-        speaking_rate=settings.google_tts_speaking_rate,
-        pitch=settings.google_tts_pitch,
+    opts = google_tts_options_for_voice(
+        vname,
+        lang,
         audio_encoding="MULAW",
         sample_rate_hertz=8000,
     )
@@ -294,8 +331,8 @@ async def _google_synthesize_to_mulaw(
         voice_name=vname,
         language_code=lang,
         normalized_text=norm,
-        speaking_rate=settings.google_tts_speaking_rate,
-        pitch=settings.google_tts_pitch,
+        speaking_rate=opts.speaking_rate,
+        pitch=cache_pitch_for_google_voice(vname),
         audio_encoding="MULAW",
         sample_rate_hertz=8000,
     )
@@ -712,11 +749,9 @@ async def google_preview_mp3(text: str, voice: ResolvedTtsVoice) -> bytes:
         allowlist=allowlist,
         allow_premium_tiers=settings.google_tts_allow_premium_tiers,
     )
-    opts = GoogleTtsSynthesizeOptions(
-        language_code=voice.google_language_code,
-        voice_name=voice.google_voice_name,
-        speaking_rate=settings.google_tts_speaking_rate,
-        pitch=settings.google_tts_pitch,
+    opts = google_tts_options_for_voice(
+        voice.google_voice_name,
+        voice.google_language_code,
         audio_encoding="MP3",
         sample_rate_hertz=settings.google_tts_preview_sample_rate_hertz,
     )

@@ -15,7 +15,7 @@ from voice_presets import ResolvedTtsVoice, resolve_tts_voice
 def test_resolve_preset_stays_google() -> None:
     voice = resolve_tts_voice("friendly_warm", None)
     assert voice.provider == "google"
-    assert voice.google_voice_name == "en-US-Neural2-F"
+    assert voice.google_voice_name == "en-US-Chirp3-HD-Aoede"
     assert voice.voice_clone_id is None
     assert voice.pocket_voice is None
 
@@ -29,7 +29,7 @@ def test_resolve_clone_paused_stays_google() -> None:
     )
     assert voice.provider == "google"
     assert voice.voice_clone_id is None
-    assert voice.google_voice_name == "en-US-Neural2-C"
+    assert voice.google_voice_name == "en-US-Chirp3-HD-Kore"
 
 
 def test_resolve_clone_wins_when_path_set(monkeypatch) -> None:
@@ -42,7 +42,7 @@ def test_resolve_clone_wins_when_path_set(monkeypatch) -> None:
     )
     assert voice.provider == "pocket"
     assert voice.voice_clone_id == "clone-1"
-    assert voice.google_voice_name == "en-US-Neural2-C"
+    assert voice.google_voice_name == "en-US-Chirp3-HD-Kore"
 
 
 def test_resolve_clone_without_path_stays_google() -> None:

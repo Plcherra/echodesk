@@ -65,11 +65,16 @@ class Settings(BaseSettings):
     # Google Cloud TTS (ADC or GOOGLE_APPLICATION_CREDENTIALS)
     google_tts_voice_allowlist: str = ""  # Comma-separated voice names; empty = derive from presets + default
     google_tts_default_language_code: str = "en-US"  # Env: GOOGLE_TTS_DEFAULT_LANGUAGE_CODE
-    google_tts_default_voice_name: str = "en-US-Neural2-C"  # Env: GOOGLE_TTS_DEFAULT_VOICE_NAME
+    google_tts_default_voice_name: str = "en-US-Chirp3-HD-Kore"  # Env: GOOGLE_TTS_DEFAULT_VOICE_NAME
     google_tts_backup_voice_name: str = "en-US-Neural2-A"  # Env: GOOGLE_TTS_BACKUP_VOICE_NAME
     google_tts_allow_premium_tiers: bool = False  # Env: GOOGLE_TTS_ALLOW_PREMIUM_TIERS (Studio, etc.)
-    google_tts_speaking_rate: float = 1.22  # Env: GOOGLE_TTS_SPEAKING_RATE
-    google_tts_pitch: float = 0.0  # Semitones -20..20; Env: GOOGLE_TTS_PITCH
+    # Neural2 / non-Chirp speaking rate. Env: GOOGLE_TTS_SPEAKING_RATE
+    # Recommended ~1.05 for more natural pacing. Code default stays 1.22 so existing
+    # Neural2 deploys keep current speed until the env is changed.
+    google_tts_speaking_rate: float = 1.22
+    # Chirp 3 HD speaking rate. Env: VOICE_CHIRP_SPEAKING_RATE (0.25–2.0). Default 1.0.
+    voice_chirp_speaking_rate: float = 1.0
+    google_tts_pitch: float = 0.0  # Semitones -20..20; Env: GOOGLE_TTS_PITCH (Neural2 only; Chirp ignores pitch)
     google_tts_preview_sample_rate_hertz: int = 24000  # MP3 preview; Env: GOOGLE_TTS_PREVIEW_SAMPLE_RATE_HERTZ
     # Cost / limits
     tts_chars_per_minute_estimate: float = 900.0  # Env: TTS_CHARS_PER_MINUTE_ESTIMATE

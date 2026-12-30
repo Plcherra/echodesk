@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import random
+import re
 from dataclasses import dataclass
 
 from google.api_core import exceptions as google_exceptions
@@ -13,6 +14,30 @@ from google.cloud import texttospeech_v1 as tts
 logger = logging.getLogger(__name__)
 
 _tts_client: tts.TextToSpeechClient | None = None
+_SSML_TAG_RE = re.compile(r"<[^>]+>")
+CHIRP3_HD_MIN_SPEAKING_RATE = 0.25
+CHIRP3_HD_MAX_SPEAKING_RATE = 2.0
+
+
+def is_chirp3_hd_voice(voice_name: str | None) -> bool:
+    """True for Google Chirp 3 HD voice names such as en-US-Chirp3-HD-Charon."""
+    vn = (voice_name or "").strip().upper().replace("_", "-")
+    return "CHIRP3-HD" in vn or "CHIRP-3-HD" in vn
+
+
+def clamp_chirp_speaking_rate(rate: float) -> float:
+    """Chirp 3 HD speaking_rate is supported in 0.25–2.0 for this telephony path."""
+    try:
+        value = float(rate)
+    except (TypeError, ValueError):
+        value = 1.0
+    return min(CHIRP3_HD_MAX_SPEAKING_RATE, max(CHIRP3_HD_MIN_SPEAKING_RATE, value))
+
+
+def plain_text_from_ssml(ssml: str) -> str:
+    """Strip tags so Chirp 3 HD can speak SSML as plain text."""
+    text = _SSML_TAG_RE.sub(" ", ssml or "")
+    return " ".join(text.split())
 
 
 def get_tts_client() -> tts.TextToSpeechClient:
@@ -30,7 +55,7 @@ class GoogleTtsSynthesizeOptions:
     language_code: str
     voice_name: str
     speaking_rate: float = 1.0
-    pitch: float = 0.0
+    pitch: float | None = 0.0
     audio_encoding: str = "MULAW"  # MULAW | MP3 | LINEAR16
     sample_rate_hertz: int = 8000
     ssml_gender: int | None = None  # tts.SsmlVoiceGender
@@ -58,12 +83,15 @@ def _audio_config(opts: GoogleTtsSynthesizeOptions) -> tts.AudioConfig:
         ae = tts.AudioEncoding.LINEAR16
     else:
         raise ValueError(f"Unsupported audio_encoding: {opts.audio_encoding}")
-    return tts.AudioConfig(
-        audio_encoding=ae,
-        sample_rate_hertz=opts.sample_rate_hertz,
-        speaking_rate=opts.speaking_rate,
-        pitch=opts.pitch,
-    )
+    kwargs: dict[str, object] = {
+        "audio_encoding": ae,
+        "sample_rate_hertz": opts.sample_rate_hertz,
+        "speaking_rate": opts.speaking_rate,
+    }
+    # Chirp 3 HD does not support pitch. Omit the field entirely for those voices.
+    if not is_chirp3_hd_voice(opts.voice_name) and opts.pitch is not None:
+        kwargs["pitch"] = opts.pitch
+    return tts.AudioConfig(**kwargs)
 
 
 def assert_voice_allowed(
@@ -80,6 +108,9 @@ def assert_voice_allowed(
         raise ValueError(f"voice not in allowlist: {vn}")
     if not allow_premium_tiers:
         upper = vn.upper()
+        # Chirp 3 HD is a supported receptionist family; Studio and other Chirp tiers stay gated.
+        if is_chirp3_hd_voice(vn):
+            return
         if "STUDIO" in upper or "CHIRP" in upper:
             raise ValueError(f"premium-tier voice blocked (set GOOGLE_TTS_ALLOW_PREMIUM_TIERS): {vn}")
 
@@ -99,10 +130,23 @@ def _synthesize_blocking(
     return response.audio_content
 
 
+def synthesis_input_for_text(text: str, voice_name: str) -> tts.SynthesisInput:
+    """Build synthesis input. Chirp 3 HD always uses plain text (no SSML)."""
+    _ = voice_name  # Chirp and Neural2 live path both send plain text.
+    return tts.SynthesisInput(text=text or "")
+
+
+def synthesis_input_for_ssml(ssml: str, voice_name: str) -> tts.SynthesisInput:
+    """Chirp 3 HD has limited SSML; send stripped plain text instead."""
+    if is_chirp3_hd_voice(voice_name):
+        return tts.SynthesisInput(text=plain_text_from_ssml(ssml))
+    return tts.SynthesisInput(ssml=ssml or "")
+
+
 def synthesize_text_blocking(text: str, opts: GoogleTtsSynthesizeOptions) -> bytes:
     """Synchronous synthesis from plain text (blocking). Uses shared client."""
     client = get_tts_client()
-    inp = tts.SynthesisInput(text=text or "")
+    inp = synthesis_input_for_text(text, opts.voice_name)
     return _synthesize_blocking(
         client,
         synthesis_input=inp,
@@ -112,9 +156,9 @@ def synthesize_text_blocking(text: str, opts: GoogleTtsSynthesizeOptions) -> byt
 
 
 def synthesize_ssml_blocking(ssml: str, opts: GoogleTtsSynthesizeOptions) -> bytes:
-    """Synchronous synthesis from SSML (blocking)."""
+    """Synchronous synthesis from SSML (blocking). Chirp 3 HD uses plain text."""
     client = get_tts_client()
-    inp = tts.SynthesisInput(ssml=ssml or "")
+    inp = synthesis_input_for_ssml(ssml, opts.voice_name)
     return _synthesize_blocking(
         client,
         synthesis_input=inp,
