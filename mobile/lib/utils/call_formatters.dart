@@ -58,6 +58,24 @@ String truncateTranscriptPreview(String? text, {int maxLength = 80}) {
   return '${t.substring(0, maxLength).trim()}…';
 }
 
+/// True when a receptionist has a callable assistant number.
+bool hasAssistantNumber(String? raw) {
+  final trimmed = (raw ?? '').trim();
+  return trimmed.isNotEmpty && trimmed != '—';
+}
+
+/// E.164 form for a `tel:` link, e.g. "+16176137764".
+String assistantNumberE164(String? raw) {
+  if (!hasAssistantNumber(raw)) return '';
+  final trimmed = raw!.trim();
+  final digits = trimmed.replaceAll(RegExp(r'\D'), '');
+  if (digits.isEmpty) return trimmed;
+  if (trimmed.startsWith('+')) return '+$digits';
+  if (digits.length == 10) return '+1$digits';
+  if (digits.length == 11 && digits.startsWith('1')) return '+$digits';
+  return '+$digits';
+}
+
 /// Format E.164 phone for display (e.g. "+1 (555) 123-4567" or last 4 digits masked).
 String formatPhoneForDisplay(String? raw, {bool mask = false}) {
   if (raw == null || raw.trim().isEmpty) return '—';

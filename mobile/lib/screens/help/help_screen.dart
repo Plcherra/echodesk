@@ -14,10 +14,10 @@ class HelpScreen extends StatelessWidget {
     final theme = Theme.of(context);
     final supportEmail = Env.supportEmail;
     var gettingStarted =
-        'Complete onboarding: connect Google Calendar, then create your first receptionist. Your assistant answers calls on your business line.';
+        'Complete onboarding: connect Google Calendar, then create your first receptionist. Your assistant answers calls on the assistant number.';
     if (stripePurchasesEnabled) {
       gettingStarted =
-          'Complete onboarding: connect Google Calendar, choose a plan, then create your first receptionist. Your assistant answers calls on your business line.';
+          'Complete onboarding: connect Google Calendar, choose a plan, then create your first receptionist. Your assistant answers calls on the assistant number.';
     } else if (applePurchasesEnabled) {
       gettingStarted =
           'Create an account, choose a monthly plan in the app, connect Google Calendar, then create your first receptionist.';

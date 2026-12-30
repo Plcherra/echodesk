@@ -262,7 +262,7 @@ class _ReceptionistDetailScreenState extends State<ReceptionistDetailScreen> {
               ),
               const SizedBox(height: EchoDeskSpacing.xs),
               Text(
-                'Shared business number — this assistant answers on your line.',
+                '${r.name}\'s number — this assistant answers calls here.',
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: EchoDeskColors.muted,
                     ),
@@ -389,8 +389,8 @@ class _ReceptionistDetailScreenState extends State<ReceptionistDetailScreen> {
   void _showDeleteConfirm(BuildContext context, Receptionist r) {
     final phone = r.displayPhone.trim();
     final phoneBit = phone.isNotEmpty && phone != '—'
-        ? ' Your number $phone stays with your account so you can attach it to a new receptionist.'
-        : ' Your business number stays with your account so you can attach it to a new receptionist.';
+        ? ' ${r.name}\'s number $phone stays with your account so you can attach it to a new receptionist.'
+        : ' The assistant number stays with your account so you can attach it to a new receptionist.';
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(

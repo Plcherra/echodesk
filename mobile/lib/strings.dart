@@ -30,34 +30,32 @@ class AppStrings {
 
   // Receptionist
   static const receptionistDeletionRequested =
-      'Receptionist deleted. Your number is held so you can attach it to a new receptionist. '
+      'Receptionist deleted. The assistant number is held so you can attach it to a new receptionist. '
       'If unused, we release it within 24–48 hours.';
   static const receptionistDeleteConfirmBody =
-      'Calls will stop for this receptionist. Your business number stays with your account '
+      'Calls will stop for this receptionist. The assistant number stays with your account '
       'so you can attach it when you create a new receptionist. If you don’t reuse it, '
       'we’ll release it within 24–48 hours.';
   static const couldNotDeleteReceptionist =
       "Couldn't delete receptionist. Please try again.";
   static const pendingReleaseTitle = 'Number held';
   static const pendingReleaseSubtitle =
-      'Create a receptionist to keep this line. You can keep it, or get one extra number while this one is held for 48 hours.';
+      'Create a receptionist to keep this assistant number. You can keep it, or get one extra number while this one is held for 48 hours.';
   static const pendingReleaseCta = 'Create receptionist';
   static const couldNotSaveSettings = "Couldn't save. Please try again.";
   static const couldNotDeleteAccount =
       "Couldn't delete your account. Please try again or email support.";
-  static const callInitiated = "Call initiated";
-  static const couldNotStartCall = "Couldn't start call. Please try again.";
   static const couldNotFetchWebsite = "Couldn't fetch website. Please try again.";
 
   // Number transfer
   static const transferUnderReview =
-      'Transfer under review. Get a temporary business number below to continue setup.';
+      'Transfer under review. Get a temporary assistant number below to continue setup.';
   static const transferSubmitted =
-      'Submitted for review. Get a temporary business number to continue.';
+      'Submitted for review. Get a temporary assistant number to continue.';
   static const couldNotSubmitTransfer =
       "Couldn't submit transfer request. Please try again.";
   static const transferMustUseNewNumber =
-      'While your transfer is under review, choose “Get a new business number” to continue.';
+      'While your transfer is under review, choose “Get a new assistant number” to continue.';
   static const transferSelectNewToContinue =
-      'Submit a transfer for review, or choose “Get a new business number” to continue.';
+      'Submit a transfer for review, or choose “Get a new assistant number” to continue.';
 }
