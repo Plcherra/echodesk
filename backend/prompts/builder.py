@@ -22,7 +22,7 @@ CUSTOM_PROMPT_GUARDRAILS = (
     "Speak only returned exact_slots, suggested_slots, or summary_periods. "
     "If the caller asks a scheduling request and a business or policy question in the same turn "
     "(walk-ins, refunds, pricing, hours, address), answer both. "
-    "If those details are not configured, say you do not have them on file. Never invent a policy. "
+    "If those details are not configured, give a graceful answer and offer to take a message. Never invent a policy. Never claim the information is missing from our records, and never answer a different topic. "
     "Never expose raw JSON, event IDs, tool metadata, payment links, or technical errors to the caller."
 )
 
@@ -37,6 +37,7 @@ def build_receptionist_prompt(
     promos: list[dict[str, Any]],
     reminder_rules: list[dict[str, Any]],
     payment_settings: Optional[dict[str, Any]] = None,
+    walk_in_policy: Optional[str] = None,
     website_content: Optional[str] = None,
     extra_instructions: Optional[str] = None,
     tone: Optional[str] = None,
@@ -56,7 +57,7 @@ def build_receptionist_prompt(
         "Never invent availability, prices, policies, services, or booking details. Never expose raw JSON, event IDs, tool metadata, payment links, or technical errors to the caller. "
         "If the caller asks a scheduling request and a business or policy question in the same turn "
         "(walk-ins, refunds, pricing, hours, address), answer both in one concise reply. "
-        "Use configured business info when present. If those details are not on file, say so. Never invent a policy."
+        "Use configured business info when present. If those details are not configured, give a graceful answer such as working by appointment, offer to book the next available time or take a message, and never claim the information is missing from our records. Classify the question correctly: walk-ins are not insurance. Never invent a policy."
     )
 
     # 1b. Conversation memory
@@ -89,6 +90,9 @@ def build_receptionist_prompt(
     # 4. Business knowledge
     if website_content and website_content.strip():
         sections.append(f"About the business (from website):\n{website_content.strip()}")
+
+    if isinstance(walk_in_policy, str) and walk_in_policy.strip():
+        sections.append(f"Walk-in policy: {walk_in_policy.strip()}")
 
     if staff:
         staff_list = staff[:COMPACT_STAFF_LIMIT] if compact else staff
@@ -196,7 +200,7 @@ def build_receptionist_prompt(
 
     # 8. Post-booking (short confirmation only; no SMS content on call)
     sections.append(
-        "After booking: Give one concise spoken confirmation with the caller's name, weekday, date, and time, such as \"You're all set, Pedro — Friday, January 1st at 12 PM.\" If a confirmation text was attempted, you may add \"I'll text you a confirmation.\" Do not speak follow-up message content, payment links, meeting instructions, event IDs, or review text."
+        "After booking: Give one concise spoken confirmation with the caller's name, weekday, date, and time, such as \"You're all set, Pedro — Friday, January 1st at 12 PM.\" Never mention confirmation texts, whether a text was sent, or whether a text failed. Never repeat the full recap. Do not speak follow-up message content, payment links, meeting instructions, event IDs, or review text."
     )
 
     # 9. When no services are configured: generic appointment + optional location

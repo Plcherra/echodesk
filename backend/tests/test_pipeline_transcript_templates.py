@@ -352,16 +352,13 @@ def test_unavailable_requested_time_reply_uses_last_periods():
 
 
 @pytest.mark.parametrize(
-    "sms,expected_substr",
+    "sms",
     [
-        ({}, ""),
-        ({"attempted": True, "api_accepted": False}, "wasn't able to send"),
-        ({"attempted": True, "api_accepted": True, "telnyx_message_id": ""}, "I'll text you a confirmation."),
+        {},
+        {"attempted": True, "api_accepted": False},
+        {"attempted": True, "api_accepted": True, "telnyx_message_id": ""},
+        {"attempted": True, "api_accepted": True, "telnyx_message_id": "msg-1"},
     ],
 )
-def test_truth_aware_sms_line_api_layer(sms: dict, expected_substr: str):
-    line = pipeline_templates.truth_aware_sms_line({"sms": sms})
-    if not expected_substr:
-        assert line == ""
-    else:
-        assert expected_substr.lower() in line.lower()
+def test_truth_aware_sms_line_never_announces_confirmation_texts(sms: dict):
+    assert pipeline_templates.truth_aware_sms_line({"sms": sms}) == ""

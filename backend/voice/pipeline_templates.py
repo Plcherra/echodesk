@@ -8,7 +8,6 @@ import re
 from datetime import datetime
 from typing import Any, Optional
 
-from telnyx.sms_delivery_registry import get_delivery_status
 from voice.pipeline_transcript import is_post_booking_followup_message, normalize_for_whitelist
 from voice.receptionist_booking import (
     booking_confirmation_reply,
@@ -272,18 +271,15 @@ def unavailable_requested_time_reply(
 
 
 def truth_aware_sms_line(voice_session: dict[str, Any] | None) -> str:
-    """One short line about confirmation text; never claim delivered if API failed or delivery failed."""
-    vs = voice_session or {}
-    sms = vs.get("sms") if isinstance(vs.get("sms"), dict) else {}
-    if not sms.get("attempted"):
-        return ""
-    if not sms.get("api_accepted"):
-        return "I wasn't able to send a confirmation text."
-    msg_id = (sms.get("telnyx_message_id") or "").strip()
-    delivery = get_delivery_status(msg_id) if msg_id else None
-    if delivery == "delivery_failed":
-        return "A confirmation text didn't go through."
-    return "I'll text you a confirmation."
+    """SMS may still send in the background; never announce confirmation texts on the call."""
+    return ""
+
+
+def mark_booking_recap_spoken(voice_session: dict[str, Any] | None) -> None:
+    if not isinstance(voice_session, dict):
+        return
+    voice_session["just_booked"] = False
+    voice_session["booking_recap_spoken"] = True
 
 
 def deterministic_farewell_reply(user_text: str) -> str:
@@ -463,10 +459,13 @@ def deterministic_post_booking_reply(user_text: str, voice_session: dict[str, An
         return None
     if not is_post_booking_followup_message(user_text):
         return None
+    if voice_session.get("booking_recap_spoken"):
+        return "You're all set. Anything else I can help with?"
     sms_line = truth_aware_sms_line(voice_session).strip()
     start = (voice_session.get("booked_start") or "").strip() or None
     caller_name = (voice_session.get("caller_name") or "").strip() or None
     recap = booking_confirmation_reply(start=start, caller_name=caller_name, sms_line=sms_line)
+    mark_booking_recap_spoken(voice_session)
     if recap != "You're all set.":
         return recap
     if sms_line:

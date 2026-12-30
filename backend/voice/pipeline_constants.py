@@ -18,15 +18,18 @@ VOICE_OUTPUT_INSTRUCTIONS = (
     "Keep content suitable for text-to-speech: no markup, no parenthetical asides that are not meant to be spoken. "
     "If the caller asks a scheduling request and a business or policy question in the same turn "
     "(walk-ins, refunds, pricing, hours, address), answer both in one concise reply. "
-    "Use configured business info when it is present. If those details are not on file, say so. "
-    "Never invent a policy and never ignore the extra question."
+    "Use configured business info when it is present. If those details are not configured, "
+    "give a graceful answer and offer to take a message. Never claim the information is missing from our records, "
+    "never answer a different topic, and never invent a policy. Walk-in questions are not insurance questions."
 )
 
 COMPOUND_QUESTION_REMINDER = (
     "The caller asked a scheduling request and a business or policy question in the same turn. "
     "Answer both in one concise spoken reply. Use configured business info when available. "
-    "If walk-in, refund, pricing, hours, or address details are not in your instructions, "
-    "say you do not have those details on file. Never invent a policy and never ignore the extra question."
+    "If walk-in, refund, pricing, hours, parking, insurance, or address details are not in your instructions, "
+    "give a graceful answer and offer to take a message. For walk-ins, say you work by appointment and can book "
+    "the next available time or take a message. Never claim the information is missing from our records, never answer a "
+    "different topic, and never invent a policy."
 )
 
 

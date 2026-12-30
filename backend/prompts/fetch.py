@@ -23,6 +23,7 @@ class ReceptionistPrompt(NamedTuple):
     assistant_identity: str
     voice_clone_id: Optional[str] = None
     pocket_voice_path: Optional[str] = None
+    walk_in_policy: Optional[str] = None
 
 
 _prompt_cache: dict[str, ReceptionistPrompt] = {}
@@ -98,6 +99,36 @@ async def fetch_prompt(receptionist_id: str, supabase) -> ReceptionistPrompt:
     return await asyncio.to_thread(_build_from_supabase_sync, receptionist_id, supabase)
 
 
+def _optional_walk_in_policy(rec: dict, receptionist_id: str, supabase) -> Optional[str]:
+    """Read walk_in_policy when the receptionist/business context already has it.
+
+    The column is added by a separate onboarding PR. If it is not present yet,
+    keep going without failing the live call.
+    """
+    direct = rec.get("walk_in_policy")
+    if isinstance(direct, str) and direct.strip():
+        return direct.strip()
+    try:
+        extra = (
+            supabase.table("receptionists")
+            .select("walk_in_policy")
+            .eq("id", receptionist_id)
+            .limit(1)
+            .execute()
+        )
+        if extra.data and isinstance(extra.data[0], dict):
+            value = extra.data[0].get("walk_in_policy")
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+    except Exception as err:
+        logger.debug(
+            "[receptionist config] walk_in_policy unavailable receptionist_id=%s error=%s",
+            receptionist_id,
+            err,
+        )
+    return None
+
+
 def _build_from_supabase_sync(receptionist_id: str, supabase) -> ReceptionistPrompt:
     default = DEFAULT
     if not receptionist_id or not receptionist_id.strip():
@@ -113,6 +144,7 @@ def _build_from_supabase_sync(receptionist_id: str, supabase) -> ReceptionistPro
         return default
 
     rec = rec_res.data[0]
+    walk_in_policy = _optional_walk_in_policy(rec, receptionist_id, supabase)
     name = rec.get("name", "Receptionist")
     identity = (rec.get("assistant_identity") or "").strip() or name
     voice_preset_key = (rec.get("voice_preset_key") or "").strip() or None
@@ -129,6 +161,8 @@ def _build_from_supabase_sync(receptionist_id: str, supabase) -> ReceptionistPro
             prompt += f"\n\n{format_bookable_hours_for_prompt(rec.get('bookable_hours'))}"
         if (rec.get("extra_instructions") or "").strip():
             prompt += f"\n\nAdditional instructions from the business:\n{rec['extra_instructions'].strip()}"
+        if walk_in_policy:
+            prompt += f"\n\nWalk-in policy: {walk_in_policy}"
     else:
         services_res = supabase.table("services").select("name, description, price_cents, duration_minutes, category, requires_location, default_location_type").eq("receptionist_id", receptionist_id).execute()
         promos_res = supabase.table("promos").select("description, code, discount_type, discount_value").eq("receptionist_id", receptionist_id).execute()
@@ -157,6 +191,7 @@ def _build_from_supabase_sync(receptionist_id: str, supabase) -> ReceptionistPro
             promos=promos,
             reminder_rules=reminder_rules,
             payment_settings=rec.get("payment_settings"),
+            walk_in_policy=walk_in_policy,
             website_content=rec.get("website_content"),
             extra_instructions=rec.get("extra_instructions"),
             persona_key=persona_key,
@@ -226,4 +261,5 @@ def _build_from_supabase_sync(receptionist_id: str, supabase) -> ReceptionistPro
         identity,
         voice_clone_id,
         pocket_voice_path,
+        walk_in_policy,
     )
