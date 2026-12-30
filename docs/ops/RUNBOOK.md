@@ -100,7 +100,7 @@ Verification failures log **`client_ip`** (structured) — grep **`Telnyx webhoo
 
 ## Pocket TTS voice clones (hybrid)
 
-Pocket is a **localhost sidecar** on the shared Clarity + EchoDesk VPS (`127.0.0.1:8100`). Receptionist pickers use Chirp 3 HD presets. Neural2 remains the internal backup voice (`GOOGLE_TTS_BACKUP_VOICE_NAME`). After deploy, apply `050_migrate_neural2_voices_to_chirp3_hd.sql` to move existing Neural2 receptionists to Chirp; cloned and custom voices are skipped.
+Pocket is a **localhost sidecar** on the shared Clarity + EchoDesk VPS (`127.0.0.1:8100`). Receptionist pickers use Chirp 3 HD presets. Chirp synthesis retries transient Google errors on the same voice; there is no Neural2 backup voice. After deploy, apply `050_migrate_neural2_voices_to_chirp3_hd.sql` to move existing Neural2 receptionists to Chirp; cloned and custom voices are skipped. Apply `051_keep_previewable_chirp_voices.sql` after that so any leftover Neural2 or retired Chirp preset maps to a kept Chirp voice.
 
 **Fallback:** clone synth failure or unhealthy sidecar → one spoken notice (“using a backup voice for a minute”) then Google preset for the rest of the call. Logs: **`[TTS_METER]`** (`provider`, `chars`, `synth_ms`, `cache_hit`, `fallback_used`), **`pocket_fallback_used`**, **`pocket_fallback_spike`**.
 

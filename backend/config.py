@@ -66,7 +66,6 @@ class Settings(BaseSettings):
     google_tts_voice_allowlist: str = ""  # Comma-separated voice names; empty = derive from presets + default
     google_tts_default_language_code: str = "en-US"  # Env: GOOGLE_TTS_DEFAULT_LANGUAGE_CODE
     google_tts_default_voice_name: str = "en-US-Chirp3-HD-Kore"  # Env: GOOGLE_TTS_DEFAULT_VOICE_NAME
-    google_tts_backup_voice_name: str = "en-US-Neural2-A"  # Env: GOOGLE_TTS_BACKUP_VOICE_NAME
     google_tts_allow_premium_tiers: bool = False  # Env: GOOGLE_TTS_ALLOW_PREMIUM_TIERS (Studio, etc.)
     # Neural2 / non-Chirp speaking rate. Env: GOOGLE_TTS_SPEAKING_RATE
     # Recommended ~1.05 for more natural pacing. Code default stays 1.22 so existing

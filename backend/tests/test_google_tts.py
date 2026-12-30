@@ -277,18 +277,45 @@ def test_chirp_migration_sql_skips_clones_and_maps_genders() -> None:
     assert "professional_calm" in sql
 
 
+def test_previewable_chirp_migration_sql_skips_clones_and_maps_removed_voices() -> None:
+    from pathlib import Path
+
+    sql = (
+        Path(__file__).resolve().parents[2]
+        / "supabase"
+        / "migrations"
+        / "051_keep_previewable_chirp_voices.sql"
+    ).read_text()
+    assert "voice_clone_id IS NULL" in sql
+    assert "r.voice_id IS NULL" in sql
+    assert "btrim(r.voice_id) = ''" in sql
+    assert "r.voice_id LIKE 'en-US-Chirp3-HD-%'" in sql
+    for voice_id, preset in (
+        ("en-US-Chirp3-HD-Aoede", "chirp_hd_aoede"),
+        ("en-US-Chirp3-HD-Kore", "chirp_hd_kore"),
+        ("en-US-Chirp3-HD-Leda", "chirp_hd_leda"),
+        ("en-US-Chirp3-HD-Zephyr", "chirp_hd_zephyr"),
+        ("en-US-Chirp3-HD-Charon", "chirp_hd_charon"),
+        ("en-US-Chirp3-HD-Orus", "chirp_hd_orus"),
+        ("en-US-Chirp3-HD-Puck", "chirp_hd_puck"),
+        ("en-US-Chirp3-HD-Fenrir", "chirp_hd_fenrir"),
+    ):
+        assert voice_id in sql
+        assert preset in sql
+    assert "en-US-Neural2-A" in sql and "en-US-Chirp3-HD-Fenrir" in sql
+    assert "confident_clear" in sql
+
+
 @pytest.mark.asyncio
-async def test_chirp_synthesis_falls_back_to_neural2_backup(monkeypatch) -> None:
+async def test_chirp_synthesis_failure_does_not_switch_voices_or_crash(monkeypatch) -> None:
     seen: list[str] = []
 
-    async def fake_google(text: str, voice: ResolvedTtsVoice, *, use_backup_voice: bool = False) -> bytes:
-        name = settings.google_tts_backup_voice_name if use_backup_voice else voice.google_voice_name
-        seen.append(name)
-        if not use_backup_voice:
+    async def fake_google(text: str, voice: ResolvedTtsVoice) -> bytes:
+        seen.append(voice.google_voice_name)
+        if text.startswith("Thanks"):
             raise RuntimeError("chirp synthesis failed")
-        return b"n" * 1600
+        return b"a" * 1600
 
-    monkeypatch.setattr(settings, "google_tts_backup_voice_name", "en-US-Neural2-A")
     monkeypatch.setattr(tts_facade, "_google_synthesize_to_mulaw", fake_google)
 
     config = {
@@ -300,13 +327,72 @@ async def test_chirp_synthesis_falls_back_to_neural2_backup(monkeypatch) -> None
         "tts_state": {"requests": 0, "chars": 0},
     }
     sent: list[bytes] = []
+    errors: list[Exception] = []
 
     async def on_audio(chunk: bytes) -> None:
         sent.append(chunk)
 
+    await tts_facade.generate_and_send_tts(
+        "Thanks for calling.",
+        config,
+        on_audio,
+        on_error=errors.append,
+    )
+    assert seen[0] == "en-US-Chirp3-HD-Charon"
+    assert all(name == "en-US-Chirp3-HD-Charon" for name in seen)
+    assert "en-US-Neural2-A" not in seen
+    assert errors
+    assert sent and sent[0].startswith(b"a")
+
+
+@pytest.mark.asyncio
+async def test_chirp_synthesis_total_failure_does_not_raise(monkeypatch) -> None:
+    async def boom(text: str, voice: ResolvedTtsVoice) -> bytes:
+        raise RuntimeError("chirp synthesis failed")
+
+    monkeypatch.setattr(tts_facade, "_google_synthesize_to_mulaw", boom)
+    config = {
+        "resolved_tts_voice": ResolvedTtsVoice(
+            google_language_code="en-US",
+            google_voice_name="en-US-Chirp3-HD-Fenrir",
+            model_id=None,
+        ),
+        "tts_state": {"requests": 0, "chars": 0},
+    }
+
+    async def on_audio(chunk: bytes) -> None:
+        raise AssertionError("no audio should be sent")
+
     await tts_facade.generate_and_send_tts("Thanks for calling.", config, on_audio)
-    assert seen == ["en-US-Chirp3-HD-Charon", "en-US-Neural2-A"]
-    assert sent and sent[0].startswith(b"n")
+
+
+@pytest.mark.asyncio
+async def test_google_tts_retries_transient_errors(monkeypatch) -> None:
+    from google.api_core import exceptions as google_exceptions
+    from voice.google_tts import GoogleTtsSynthesizeOptions, synthesize_text_with_retry
+
+    calls = {"n": 0}
+
+    def fake_blocking(text: str, opts: GoogleTtsSynthesizeOptions) -> bytes:
+        calls["n"] += 1
+        if calls["n"] < 3:
+            raise google_exceptions.ServiceUnavailable("try again")
+        return b"ok-audio"
+
+    monkeypatch.setattr("voice.google_tts.synthesize_text_blocking", fake_blocking)
+    opts = GoogleTtsSynthesizeOptions(
+        language_code="en-US",
+        voice_name="en-US-Chirp3-HD-Kore",
+    )
+    audio = await synthesize_text_with_retry(
+        "Hello",
+        opts,
+        max_retries=3,
+        base_seconds=0.0,
+        max_seconds=0.0,
+    )
+    assert audio == b"ok-audio"
+    assert calls["n"] == 3
 
 
 @pytest.mark.asyncio
@@ -339,18 +425,19 @@ async def test_google_mulaw_uses_chirp_rate_in_request_and_cache(monkeypatch) ->
     assert opts.pitch is None
     assert captured["text"] == "Hello there."
 
-    # Same phrase on Neural2 must miss the Chirp cache entry.
+    # Same phrase on another Chirp voice must miss the first cache entry.
     captured.clear()
-    neural = ResolvedTtsVoice(
+    other = ResolvedTtsVoice(
         google_language_code="en-US",
-        google_voice_name="en-US-Neural2-A",
+        google_voice_name="en-US-Chirp3-HD-Kore",
         model_id=None,
     )
-    await tts_facade._google_synthesize_to_mulaw("Hello there.", neural)
-    neural_opts = captured["opts"]
-    assert isinstance(neural_opts, GoogleTtsSynthesizeOptions)
-    assert neural_opts.speaking_rate == 1.22
-    assert neural_opts.pitch == 3.0
+    await tts_facade._google_synthesize_to_mulaw("Hello there.", other)
+    other_opts = captured["opts"]
+    assert isinstance(other_opts, GoogleTtsSynthesizeOptions)
+    assert other_opts.voice_name == "en-US-Chirp3-HD-Kore"
+    assert other_opts.speaking_rate == 1.0
+    assert other_opts.pitch is None
     tts_facade._cache = None
 
 
@@ -372,6 +459,9 @@ async def test_memory_cache_hit() -> None:
 def test_google_voice_allowlist_non_empty() -> None:
     wl = google_voice_allowlist()
     assert len(wl) >= 1
+    assert all("Neural2" not in name for name in wl)
+    assert "en-US-Chirp3-HD-Kore" in wl
+    assert "en-US-Chirp3-HD-Fenrir" in wl
 
 
 def test_pronunciation_normalizes_phone_numbers() -> None:
@@ -398,7 +488,7 @@ def test_pronunciation_normalizes_common_acronyms() -> None:
 async def test_warm_tts_phrase_cache_uses_pronunciation_text(monkeypatch) -> None:
     captured: list[str] = []
 
-    async def fake_synthesize(text: str, voice: ResolvedTtsVoice, *, use_backup_voice: bool = False) -> bytes:
+    async def fake_synthesize(text: str, voice: ResolvedTtsVoice) -> bytes:
         captured.append(text)
         return b"audio"
 

@@ -79,7 +79,7 @@ def get_persona(key: str | None) -> ReceptionistPersona:
     return PERSONAS.get(normalized) or PERSONAS[DEFAULT_PERSONA_KEY]
 
 
-# Chirp 3 HD presets reuse the closest existing persona; Neural2 mappings stay unchanged.
+# Chirp 3 HD presets reuse the closest existing persona.
 _CHIRP_PRESET_PERSONAS = {
     "chirp_hd_charon": "professional_office",
     "chirp_hd_orus": "warm_local_service",
