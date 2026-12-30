@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
+import logoMark from "../assets/logo-mark.png";
 
 export const PRIVACY_URL = "https://echodesk.us/privacy.html";
 export const TERMS_URL = "https://echodesk.us/terms.html";
@@ -20,7 +21,7 @@ export function LegalLinks() {
 export function Brand({ to = "/dashboard" }: { to?: string }) {
   return (
     <Link className="brand" to={to}>
-      <img className="brand-mark" src="/logo-mark.png" alt="" width={28} height={28} />
+      <img className="brand-mark" src={logoMark} alt="" width={28} height={28} />
       EchoDesk
     </Link>
   );
