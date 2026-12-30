@@ -287,6 +287,9 @@ def test_previewable_chirp_migration_sql_skips_clones_and_maps_removed_voices() 
         / "051_keep_previewable_chirp_voices.sql"
     ).read_text()
     assert "voice_clone_id IS NULL" in sql
+    assert "r.voice_id IS NULL" in sql
+    assert "btrim(r.voice_id) = ''" in sql
+    assert "r.voice_id LIKE 'en-US-Chirp3-HD-%'" in sql
     for voice_id, preset in (
         ("en-US-Chirp3-HD-Aoede", "chirp_hd_aoede"),
         ("en-US-Chirp3-HD-Kore", "chirp_hd_kore"),

@@ -81,6 +81,12 @@ FROM (
   FROM public.receptionists r
   WHERE r.voice_clone_id IS NULL
     AND (
+      r.voice_id IS NULL
+      OR btrim(r.voice_id) = ''
+      OR r.voice_id ILIKE '%Neural2%'
+      OR r.voice_id LIKE 'en-US-Chirp3-HD-%'
+    )
+    AND (
       r.voice_id ILIKE '%Neural2%'
       OR r.voice_preset_key IN (
         'friendly_warm',
