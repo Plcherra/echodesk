@@ -105,7 +105,7 @@ async def test_force_google_skips_pocket_for_recording_notice(monkeypatch) -> No
         pocket_called["value"] = True
         raise AssertionError("Pocket must not synthesize the recording notice")
 
-    async def fake_google(text: str, voice: ResolvedTtsVoice, *, use_backup_voice: bool = False) -> bytes:
+    async def fake_google(text: str, voice: ResolvedTtsVoice) -> bytes:
         return b"g" * 1600
 
     async def healthy() -> bool:
@@ -147,7 +147,7 @@ async def test_facade_falls_back_to_google_on_pocket_failure(monkeypatch) -> Non
     async def boom(*_args, **_kwargs) -> bytes:
         raise PocketTtsError("down")
 
-    async def fake_google(text: str, voice: ResolvedTtsVoice, *, use_backup_voice: bool = False) -> bytes:
+    async def fake_google(text: str, voice: ResolvedTtsVoice) -> bytes:
         return b"g" * 1600
 
     async def healthy() -> bool:

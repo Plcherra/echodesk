@@ -115,6 +115,10 @@ def assert_voice_allowed(
             raise ValueError(f"premium-tier voice blocked (set GOOGLE_TTS_ALLOW_PREMIUM_TIERS): {vn}")
 
 
+class EmptyTtsAudioError(RuntimeError):
+    """Google TTS returned no audio bytes."""
+
+
 def _synthesize_blocking(
     client: tts.TextToSpeechClient,
     *,
@@ -127,7 +131,10 @@ def _synthesize_blocking(
         voice=voice,
         audio_config=audio_config,
     )
-    return response.audio_content
+    audio = response.audio_content or b""
+    if not audio:
+        raise EmptyTtsAudioError("Google TTS returned empty audio")
+    return audio
 
 
 def synthesis_input_for_text(text: str, voice_name: str) -> tts.SynthesisInput:
@@ -168,6 +175,10 @@ def synthesize_ssml_blocking(ssml: str, opts: GoogleTtsSynthesizeOptions) -> byt
 
 
 def _is_retryable(err: BaseException) -> bool:
+    if isinstance(err, (EmptyTtsAudioError, TimeoutError, ConnectionError, asyncio.TimeoutError)):
+        return True
+    if isinstance(err, OSError) and not isinstance(err, (FileNotFoundError, PermissionError)):
+        return True
     return isinstance(
         err,
         (
@@ -176,8 +187,67 @@ def _is_retryable(err: BaseException) -> bool:
             google_exceptions.ServiceUnavailable,
             google_exceptions.InternalServerError,
             google_exceptions.DeadlineExceeded,
+            google_exceptions.Aborted,
+            google_exceptions.BadGateway,
+            google_exceptions.GatewayTimeout,
+            google_exceptions.RetryError,
         ),
     )
+
+
+async def _synthesize_with_retry(
+    *,
+    kind: str,
+    voice_name: str,
+    synthesize,
+    max_retries: int,
+    base_seconds: float,
+    max_seconds: float,
+) -> bytes:
+    """Run blocking synthesis in a thread with exponential backoff + jitter."""
+    retries = max(0, int(max_retries))
+    attempt = 0
+    while True:
+        try:
+            audio = await asyncio.to_thread(synthesize)
+            if not audio:
+                raise EmptyTtsAudioError("Google TTS returned empty audio")
+            if attempt:
+                logger.info(
+                    "[Google TTS] %s recovered voice=%s attempts=%s bytes=%s",
+                    kind,
+                    voice_name,
+                    attempt + 1,
+                    len(audio),
+                )
+            return audio
+        except asyncio.CancelledError:
+            raise
+        except Exception as err:
+            attempt += 1
+            if attempt > retries or not _is_retryable(err):
+                logger.error(
+                    "[Google TTS] %s failed voice=%s attempt=%s/%s retryable=%s error=%s",
+                    kind,
+                    voice_name,
+                    attempt,
+                    retries + 1,
+                    _is_retryable(err),
+                    err,
+                )
+                raise
+            cap = min(max_seconds, base_seconds * (2 ** (attempt - 1)))
+            delay = random.uniform(0, max(0.0, cap))
+            logger.warning(
+                "[Google TTS] %s retryable error voice=%s attempt=%s/%s: %s; sleeping %.2fs",
+                kind,
+                voice_name,
+                attempt,
+                retries,
+                err,
+                delay,
+            )
+            await asyncio.sleep(delay)
 
 
 async def synthesize_text_with_retry(
@@ -189,24 +259,14 @@ async def synthesize_text_with_retry(
     max_seconds: float,
 ) -> bytes:
     """Run blocking synthesis in a thread with exponential backoff + jitter."""
-    attempt = 0
-    while True:
-        try:
-            return await asyncio.to_thread(synthesize_text_blocking, text, opts)
-        except BaseException as err:
-            attempt += 1
-            if attempt > max_retries or not _is_retryable(err):
-                raise
-            cap = min(max_seconds, base_seconds * (2 ** (attempt - 1)))
-            delay = random.uniform(0, cap)
-            logger.warning(
-                "[Google TTS] retryable error attempt=%s/%s: %s; sleeping %.2fs",
-                attempt,
-                max_retries,
-                err,
-                delay,
-            )
-            await asyncio.sleep(delay)
+    return await _synthesize_with_retry(
+        kind="text",
+        voice_name=opts.voice_name,
+        synthesize=lambda: synthesize_text_blocking(text, opts),
+        max_retries=max_retries,
+        base_seconds=base_seconds,
+        max_seconds=max_seconds,
+    )
 
 
 async def synthesize_ssml_with_retry(
@@ -217,21 +277,11 @@ async def synthesize_ssml_with_retry(
     base_seconds: float,
     max_seconds: float,
 ) -> bytes:
-    attempt = 0
-    while True:
-        try:
-            return await asyncio.to_thread(synthesize_ssml_blocking, ssml, opts)
-        except BaseException as err:
-            attempt += 1
-            if attempt > max_retries or not _is_retryable(err):
-                raise
-            cap = min(max_seconds, base_seconds * (2 ** (attempt - 1)))
-            delay = random.uniform(0, cap)
-            logger.warning(
-                "[Google TTS] SSML retryable error attempt=%s/%s: %s; sleeping %.2fs",
-                attempt,
-                max_retries,
-                err,
-                delay,
-            )
-            await asyncio.sleep(delay)
+    return await _synthesize_with_retry(
+        kind="ssml",
+        voice_name=opts.voice_name,
+        synthesize=lambda: synthesize_ssml_blocking(ssml, opts),
+        max_retries=max_retries,
+        base_seconds=base_seconds,
+        max_seconds=max_seconds,
+    )
