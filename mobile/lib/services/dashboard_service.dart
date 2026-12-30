@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'api_client.dart';
+import 'dashboard_usage.dart';
 import '../config/apple_plans.dart';
 import '../models/receptionist.dart';
 import '../models/user_profile.dart';
@@ -98,15 +99,17 @@ class DashboardService {
       active = recs.where((r) => r.status == 'active').length;
     }
 
-    // Usage: query usage_snapshots for current period (same logic as web dashboard)
-    int usageMin = 0, overage = 0;
-    int? included;
-    int? remaining;
+    // Usage fallback: calendar-month usage_snapshots for accounts with no user_plans row.
+    int snapshotUsageMin = 0, overage = 0;
+    int? metadataIncluded;
     final meta = profileRes?['billing_plan_metadata'] as Map<String, dynamic>?;
     final billingPlan = profileRes?['billing_plan'] as String?;
     final isPayg = billingPlan == 'subscription_payg';
     if (meta != null && meta['included_minutes'] != null) {
-      included = meta['included_minutes'] as int;
+      final rawIncluded = meta['included_minutes'];
+      metadataIncluded = rawIncluded is int
+          ? rawIncluded
+          : (rawIncluded is num ? rawIncluded.toInt() : null);
     }
 
     if (isActive) {
@@ -125,54 +128,45 @@ class DashboardService {
         totalSeconds += (r['total_seconds'] as int?) ?? 0;
         overage += (r['overage_minutes'] as int?) ?? 0;
       }
-      usageMin = (totalSeconds / 60).ceil();
-      if (included != null && !isPayg) {
-        remaining = (included - usageMin).clamp(0, included);
-      }
+      snapshotUsageMin = (totalSeconds / 60).ceil();
     }
 
     int totalCalls = 0;
     double totalCallMinutes = 0.0;
     List<Map<String, dynamic>> recentCalls = [];
-    int usageMinutesRealtime = 0;
+    Map<String, dynamic>? summary;
     try {
       final summaryRes = await ApiClient.get('/api/mobile/dashboard-summary');
       if (summaryRes.statusCode >= 200 &&
           summaryRes.statusCode < 300 &&
           summaryRes.body.isNotEmpty) {
         final decoded = jsonDecode(summaryRes.body) as Map<String, dynamic>?;
+        summary = decoded;
         totalCalls = decoded?['total_calls'] as int? ?? 0;
         totalCallMinutes =
             (decoded?['total_minutes'] as num?)?.toDouble() ?? 0.0;
         recentCalls = List<Map<String, dynamic>>.from(
             (decoded?['recent_calls'] as List?) ?? []);
-        usageMinutesRealtime =
-            (decoded?['usage_minutes_realtime'] as num?)?.toInt() ?? 0;
       }
     } catch (_) {}
 
-    // Prefer real-time minutes from user_plans (CDR-updated) so dashboard reflects calls immediately.
-    if (usageMinutesRealtime > 0) {
-      usageMin = usageMinutesRealtime;
-      if (included != null && !isPayg) {
-        remaining = (included - usageMin).clamp(0, included);
-      }
-    } else if (usageMin == 0 && totalCallMinutes > 0) {
-      usageMin = totalCallMinutes.ceil();
-      if (included != null && !isPayg) {
-        remaining = (included - usageMin).clamp(0, included);
-      }
-    }
+    final periodUsage = resolveDashboardPeriodUsage(
+      isPayg: isPayg,
+      metadataIncludedMinutes: metadataIncluded,
+      snapshotUsageMinutes: snapshotUsageMin,
+      snapshotOverageMinutes: overage,
+      summary: summary,
+    );
 
     return DashboardData(
       profile: Map<String, dynamic>.from(profileRes ?? {}),
       receptionists: recs,
       totalReceptionists: total,
       activeReceptionists: active,
-      totalUsageMinutes: usageMin,
-      includedMinutes: included,
-      overageMinutes: overage,
-      remainingMinutes: remaining,
+      totalUsageMinutes: periodUsage.usageMinutes,
+      includedMinutes: periodUsage.includedMinutes,
+      overageMinutes: periodUsage.overageMinutes,
+      remainingMinutes: periodUsage.remainingMinutes,
       isPayg: isPayg,
       totalCalls: totalCalls,
       totalCallMinutes: totalCallMinutes,
