@@ -210,40 +210,71 @@ def test_cache_key_includes_voice_and_rate() -> None:
     assert chirp != chirp_faster
 
 
-def test_preset_list_keeps_neural2_and_adds_chirp() -> None:
+def test_preset_list_is_chirp_only() -> None:
     keys = [p["key"] for p in VOICE_PRESETS]
-    assert keys[:5] == [
-        "friendly_warm",
-        "professional_calm",
-        "premium_concierge",
-        "energetic_upbeat",
-        "confident_clear",
+    assert keys == [
+        "chirp_hd_aoede",
+        "chirp_hd_kore",
+        "chirp_hd_leda",
+        "chirp_hd_zephyr",
+        "chirp_hd_charon",
+        "chirp_hd_orus",
+        "chirp_hd_puck",
+        "chirp_hd_fenrir",
     ]
-    chirp_names = {
-        p["google_voice_name"]
-        for p in VOICE_PRESETS
-        if str(p["key"]).startswith("chirp_hd_")
-    }
-    assert chirp_names == {
-        "en-US-Chirp3-HD-Charon",
-        "en-US-Chirp3-HD-Orus",
-        "en-US-Chirp3-HD-Puck",
-        "en-US-Chirp3-HD-Fenrir",
-        "en-US-Chirp3-HD-Aoede",
-        "en-US-Chirp3-HD-Kore",
-        "en-US-Chirp3-HD-Leda",
-        "en-US-Chirp3-HD-Zephyr",
-    }
+    assert all(str(p["google_voice_name"]).startswith("en-US-Chirp3-HD-") for p in VOICE_PRESETS)
     api = list_presets_for_api()
     labels = {row["key"]: row["label"] for row in api}
-    assert labels["friendly_warm"] == "Friendly & Warm"
+    assert "friendly_warm" not in labels
     assert labels["chirp_hd_charon"] == "Natural Male — Charon"
+    assert labels["chirp_hd_kore"] == "Natural Female — Kore"
     voice = resolve_tts_voice("chirp_hd_charon", None)
     assert voice.google_voice_name == "en-US-Chirp3-HD-Charon"
-    legacy = resolve_tts_voice("confident_clear", "en-US-Neural2-A")
-    assert legacy.google_voice_name == "en-US-Neural2-A"
-    stored = resolve_tts_voice(None, "en-US-Neural2-A")
-    assert stored.google_voice_name == "en-US-Neural2-A"
+    default_voice = resolve_tts_voice(None, None)
+    assert default_voice.google_voice_name == "en-US-Chirp3-HD-Kore"
+
+
+def test_legacy_neural2_preset_and_voice_ids_map_to_chirp() -> None:
+    from voice_presets import (
+        DEFAULT_PRESET_KEY,
+        canonicalize_preset_key,
+        infer_preset_key_from_voice_id,
+        resolve_voice_id,
+    )
+
+    assert DEFAULT_PRESET_KEY == "chirp_hd_kore"
+    assert canonicalize_preset_key("friendly_warm") == "chirp_hd_aoede"
+    assert canonicalize_preset_key("professional_calm") == "chirp_hd_kore"
+    assert canonicalize_preset_key("premium_concierge") == "chirp_hd_charon"
+    assert canonicalize_preset_key("energetic_upbeat") == "chirp_hd_puck"
+    assert canonicalize_preset_key("confident_clear") == "chirp_hd_fenrir"
+    assert resolve_tts_voice("confident_clear", "en-US-Neural2-A").google_voice_name == "en-US-Chirp3-HD-Fenrir"
+    assert resolve_tts_voice(None, "en-US-Neural2-A").google_voice_name == "en-US-Chirp3-HD-Fenrir"
+    assert resolve_tts_voice(None, "en-US-Neural2-F").google_voice_name == "en-US-Chirp3-HD-Aoede"
+    assert resolve_tts_voice(None, "en-US-Neural2-J").google_voice_name == "en-US-Chirp3-HD-Charon"
+    assert resolve_tts_voice(None, "en-US-Neural2-C").google_voice_name == "en-US-Chirp3-HD-Kore"
+    assert infer_preset_key_from_voice_id("en-US-Neural2-D") == "chirp_hd_puck"
+    assert resolve_voice_id("friendly_warm", None) == "en-US-Chirp3-HD-Aoede"
+    custom = resolve_tts_voice(None, "custom-studio-voice")
+    assert custom.google_voice_name == "custom-studio-voice"
+
+
+def test_chirp_migration_sql_skips_clones_and_maps_genders() -> None:
+    from pathlib import Path
+
+    sql = (
+        Path(__file__).resolve().parents[2]
+        / "supabase"
+        / "migrations"
+        / "050_migrate_neural2_voices_to_chirp3_hd.sql"
+    ).read_text()
+    assert "voice_clone_id IS NULL" in sql
+    assert "en-US-Neural2-A" in sql and "en-US-Chirp3-HD-Fenrir" in sql
+    assert "en-US-Neural2-F" in sql and "en-US-Chirp3-HD-Aoede" in sql
+    assert "en-US-Neural2-J" in sql and "en-US-Chirp3-HD-Charon" in sql
+    assert "en-US-Neural2-C" in sql and "en-US-Chirp3-HD-Kore" in sql
+    assert "friendly_warm" in sql
+    assert "professional_calm" in sql
 
 
 @pytest.mark.asyncio

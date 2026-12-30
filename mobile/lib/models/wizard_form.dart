@@ -53,7 +53,7 @@ class WizardFormData {
   String systemPrompt;
   String? greeting;
   String? voiceId;
-  /// Curated voice preset key (e.g. friendly_warm). Sent as voice_preset_key; backend resolves to voice_id.
+  /// Curated voice preset key (e.g. chirp_hd_aoede). Sent as voice_preset_key; backend resolves to voice_id.
   String? voicePresetKey;
   /// Optional Pocket clone. When set, live TTS uses the cloned voice; preset stays as Google fallback.
   String? voiceCloneId;
@@ -83,7 +83,7 @@ class WizardFormData {
     String? systemPrompt,
     this.greeting,
     this.voiceId,
-    this.voicePresetKey = 'friendly_warm',
+    this.voicePresetKey = 'chirp_hd_aoede',
     this.voiceCloneId,
     this.voiceCloneLabel,
     this.assistantIdentity,

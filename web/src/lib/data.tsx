@@ -14,6 +14,7 @@ import { planIdFromBillingPlan, subscriptionIsEntitled } from "./plans";
 import { requireSupabase, supabase } from "./supabase";
 import { useAuth } from "./auth";
 import {
+  canonicalizeVoicePresetKey,
   defaultHours,
   type CalendarOption,
   type CallDetail,
@@ -116,7 +117,7 @@ function receptionistFromRow(row: Record<string, unknown>): Receptionist {
     greeting: str(row.greeting),
     systemPrompt: str(row.system_prompt),
     extraInstructions: str(row.extra_instructions),
-    voicePresetKey: str(row.voice_preset_key) || "professional_calm",
+    voicePresetKey: canonicalizeVoicePresetKey(str(row.voice_preset_key) || "chirp_hd_kore"),
     voiceCloneId: str(row.voice_clone_id) || null,
     assistantIdentity: str(row.assistant_identity),
     bookableHours,
