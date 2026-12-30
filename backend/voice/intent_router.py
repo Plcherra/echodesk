@@ -14,6 +14,7 @@ from voice.pipeline_transcript import (
 from voice.slot_selection import (
     SlotResolution,
     is_new_availability_search_intent,
+    recent_offered_slots_present,
     resolve_slot_selection,
     utterance_blocks_immediate_booking,
 )
@@ -39,7 +40,10 @@ def resolve_calendar_fast_path(
 ) -> CalendarFastPathDecision:
     """Book an offered slot in the backend. New availability/booking phrasing goes to Grok."""
     fast_date = extract_date_text_hint(user_text)
-    fast_time = extract_time_hint(user_text)
+    fast_time = extract_time_hint(
+        user_text,
+        slot_context=recent_offered_slots_present(offered_slots_state),
+    )
     fast_tool_name = None
     fast_tool_args: dict[str, Any] = {}
     slot_fast = False

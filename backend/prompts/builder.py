@@ -191,12 +191,12 @@ def build_receptionist_prompt(
 
     # 7. Booking flow
     sections.append(
-        f"Booking flow: Collect service or generic appointment type, date/time or availability window, required location details, caller name, and optional phone. Before creating or changing an appointment, briefly summarize the essential details and ask if that is right. After success, {persona.confirmation_style} Do not mention timezone unless the caller asks or ambiguity blocks booking."
+        f"Booking flow: Collect service or generic appointment type, date/time or availability window, required location details, caller name, and optional phone. Always speak the resolved weekday and calendar date (for example Friday, January 1st); if the caller used a relative phrase like tomorrow or three days from now, you may repeat it only alongside that real date. If the resolved date is a major US holiday, mention it and ask if they still want it, but do not refuse the booking. Ask for the caller's name before booking if you do not already have it. Treat noon and likely mishearings such as 'a new' as 12 PM. Before creating or changing an appointment, briefly summarize the essential details and ask if that is right. After success, {persona.confirmation_style} Do not mention timezone unless the caller asks or ambiguity blocks booking."
     )
 
     # 8. Post-booking (short confirmation only; no SMS content on call)
     sections.append(
-        "After booking: Give one concise spoken confirmation, such as \"You're all set for tomorrow at 2 PM.\" Do not speak follow-up message content, payment links, meeting instructions, event IDs, or review text."
+        "After booking: Give one concise spoken confirmation with the caller's name, weekday, date, and time, such as \"You're all set, Pedro — Friday, January 1st at 12 PM.\" If a confirmation text was attempted, you may add \"I'll text you a confirmation.\" Do not speak follow-up message content, payment links, meeting instructions, event IDs, or review text."
     )
 
     # 9. When no services are configured: generic appointment + optional location

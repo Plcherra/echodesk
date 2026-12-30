@@ -19,6 +19,7 @@ SHORT_UTTERANCE_WHITELIST = frozenset({
     "the morning", "the afternoon", "the evening",
     "in the morning", "in the afternoon", "in the evening",
     "9am", "9 am", "10am", "10 am", "11am", "11 am", "8am", "8 am",
+    "noon", "12 noon", "at noon", "midnight",
     "can you hear me", "you there", "anybody there",
     "book that", "book it", "the first one", "first one", "the second one",
     "second one", "yes that works", "that works", "sounds good",
@@ -322,6 +323,13 @@ def extract_date_text_hint(text: str) -> Optional[str]:
         return "tomorrow"
     if "today" in norm:
         return "today"
+    relative = re.search(
+        r"\b(?:(?:in\s+)?(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+days?\s+from\s+now|"
+        r"in\s+(?:\d+|one|two|three|four|five|six|seven)\s+days?)\b",
+        norm,
+    )
+    if relative:
+        return relative.group(0)
 
     for pattern in (
         _WEEKDAY_MONTH_RE,
@@ -390,8 +398,46 @@ def extract_daypart(text: str) -> Optional[str]:
     return None
 
 
-def extract_time_hint(text: str) -> Optional[str]:
+_NOON_MISHEAR_RE = re.compile(
+    r"\b(?:a\s+new|know\s+n|known|noone|noo+n|new)\b",
+    re.IGNORECASE,
+)
+_TIME_SLOT_CONTEXT_RE = re.compile(
+    r"\b(?:have|available|availability|opening|openings|slot|slots|book|time|times|"
+    r"noon|midnight|do you|how about|what about|around|about)\b",
+    re.IGNORECASE,
+)
+
+
+def looks_like_noon_mishearing(text: str) -> bool:
+    """True for likely STT mistakes of 'noon' such as 'a new', 'new', or 'know n'."""
     norm = normalize_for_whitelist(text)
+    if not norm:
+        return False
+    if re.search(r"\bnoon\b", norm):
+        return False
+    return bool(_NOON_MISHEAR_RE.search(norm))
+
+
+def in_time_slot_context(text: str, *, slot_context: bool = False) -> bool:
+    if slot_context:
+        return True
+    norm = normalize_for_whitelist(text)
+    return bool(norm) and bool(_TIME_SLOT_CONTEXT_RE.search(norm))
+
+
+def extract_time_hint(text: str, *, slot_context: bool = False) -> Optional[str]:
+    norm = normalize_for_whitelist(text)
+    if not norm:
+        return None
+    if re.search(r"\bmidnight\b", norm):
+        return "12 am"
+    if re.search(r"\b(?:noon|12\s*noon)\b", norm):
+        return "12 pm"
+    if looks_like_noon_mishearing(text) and in_time_slot_context(text, slot_context=slot_context):
+        # Bare "new" is too weak unless we already offered slots or the caller asked about a time.
+        if slot_context or re.search(r"\b(?:a\s+new|know\s+n|known|noone)\b", norm) or "have" in norm:
+            return "12 pm"
     m = re.search(r"\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b", norm, flags=re.IGNORECASE)
     if m:
         hh = m.group(1)
@@ -405,6 +451,9 @@ def extract_time_hint(text: str) -> Optional[str]:
     m2 = re.search(r"\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s*(am|pm)\b", norm)
     if m2:
         return f"{words[m2.group(1)]} {m2.group(2)}"
+    m3 = re.search(r"\b(?:twelve|12)\s*(?:pm|p m)?\b", norm)
+    if m3 and re.search(r"\b(?:pm|p m|twelve pm|12 pm)\b", norm):
+        return "12 pm"
     return None
 
 

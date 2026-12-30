@@ -235,7 +235,7 @@ def test_daypart_template_never_concatenates_clock_time_into_day_label():
     reply = daypart_narrowing_reply("afternoon", state) or ""
     assert "3 PM afternoon" not in reply
     assert "at 3 PM afternoon" not in reply
-    assert "December 28th afternoon" in reply
+    assert "Monday, December 28th afternoon" in reply
     assert clean_spoken_date_label("December 28th at 3 PM") == "December 28th"
     assert clean_spoken_date_label("2026-12-28", [MONDAY_3PM]) == "Monday, December 28th"
 

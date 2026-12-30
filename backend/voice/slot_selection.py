@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Optional
 
-from voice.pipeline_transcript import extract_date_text_hint
+from voice.pipeline_transcript import extract_date_text_hint, extract_time_hint
 
 
 @dataclass
@@ -400,33 +400,39 @@ def resolve_slot_selection(
         if 0 <= idx < len(parsed_slots):
             return SlotResolution(True, parsed_slots[idx][0], "ordinal_digit", ambiguous=False)
 
-    # Time digits: 3 pm, 3:00pm, 15:00
+    # Time digits: 3 pm, 3:00pm, 15:00, noon / STT noon mishearings
     hm_user: Optional[tuple[int, int]] = None
-    m = re.search(r"\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b", norm)
-    if m:
-        h = int(m.group(1))
-        minute = int(m.group(2) or 0)
-        ap = m.group(3).lower()
-        if ap == "pm" and h != 12:
-            h += 12
-        if ap == "am" and h == 12:
-            h = 0
-        if ap == "am" and 1 <= h <= 11:
-            pass
-        hm_user = (h % 24, minute)
-    else:
-        m2 = re.search(
-            r"\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s*(am|pm)\b",
-            norm,
-        )
-        if m2:
-            h = _WORD_TO_NUM.get(m2.group(1), 0)
-            ap = m2.group(2).lower()
+    hinted = extract_time_hint(text, slot_context=True)
+    if hinted in {"12 pm", "12:00 pm"}:
+        hm_user = (12, 0)
+    elif hinted in {"12 am", "12:00 am"}:
+        hm_user = (0, 0)
+    if hm_user is None:
+        m = re.search(r"\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b", norm)
+        if m:
+            h = int(m.group(1))
+            minute = int(m.group(2) or 0)
+            ap = m.group(3).lower()
             if ap == "pm" and h != 12:
                 h += 12
             if ap == "am" and h == 12:
                 h = 0
-            hm_user = (h % 24, 0)
+            if ap == "am" and 1 <= h <= 11:
+                pass
+            hm_user = (h % 24, minute)
+        else:
+            m2 = re.search(
+                r"\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s*(am|pm)\b",
+                norm,
+            )
+            if m2:
+                h = _WORD_TO_NUM.get(m2.group(1), 0)
+                ap = m2.group(2).lower()
+                if ap == "pm" and h != 12:
+                    h += 12
+                if ap == "am" and h == 12:
+                    h = 0
+                hm_user = (h % 24, 0)
 
     if hm_user is not None:
         matches: list[str] = []

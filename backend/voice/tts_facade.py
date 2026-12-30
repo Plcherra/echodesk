@@ -601,6 +601,9 @@ async def generate_and_send_tts(
             request_index=request_index,
         )
         if not is_tts_utterance_interrupted(config, utterance_id):
+            # 8 kHz mulaw: one byte per sample. Hangup waits on this so playback can finish.
+            config["last_tts_audio_bytes"] = len(audio)
+            config["last_tts_playback_seconds"] = (len(audio) / 8000.0) if audio else 0.0
             finish_tts_utterance(config, utterance_id)
     except Exception as err:
         logger.exception("[TTS] primary voice failed provider=%s: %s", getattr(voice, "provider", None), err)
@@ -650,6 +653,8 @@ async def generate_and_send_tts(
                 request_index=request_index,
             )
             if not is_tts_utterance_interrupted(config, backup_utterance_id):
+                config["last_tts_audio_bytes"] = len(audio)
+                config["last_tts_playback_seconds"] = (len(audio) / 8000.0) if audio else 0.0
                 finish_tts_utterance(config, backup_utterance_id)
         except Exception as err2:
             logger.exception("[TTS] Google backup voice failed: %s", err2)
