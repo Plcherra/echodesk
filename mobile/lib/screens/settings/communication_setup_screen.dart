@@ -61,6 +61,17 @@ class _CommunicationSetupScreenState extends State<CommunicationSetupScreen> {
   String _s(Map<String, dynamic>? m, String key) =>
       m?[key]?.toString().trim() ?? '';
 
+  /// Backend setup copy still says "business line"; show assistant-number wording.
+  String _assistantNumberCopy(String raw) {
+    return raw
+        .replaceAll('shared business line', 'assistant number')
+        .replaceAll('Shared business line', 'Assistant number')
+        .replaceAll('business line', 'assistant number')
+        .replaceAll('Business line', 'Assistant number')
+        .replaceAll('business number', 'assistant number')
+        .replaceAll('Business number', 'Assistant number');
+  }
+
   Future<void> _openReceptionistCreate() async {
     await context.push('/receptionists/create');
     if (!mounted) return;
@@ -146,18 +157,18 @@ class _CommunicationSetupScreenState extends State<CommunicationSetupScreen> {
     final hasNumber = e164.isNotEmpty;
     final voice = (hasNumber && rawVoice != 'failed') ? 'active' : rawVoice;
     final voiceTitle = voice == 'active'
-        ? 'Business line ready'
-        : _s(s, 'voice_setup_title');
+        ? 'Assistant number ready'
+        : _assistantNumberCopy(_s(s, 'voice_setup_title'));
     final voiceDescription = voice == 'active'
         ? 'Callers can reach your AI receptionist on this number.'
         : voice == 'provisioning'
-            ? "We're setting up your US business line. This can take up to a minute."
-            : _s(s, 'voice_setup_description');
+            ? "We're setting up the assistant number. This can take up to a minute."
+            : _assistantNumberCopy(_s(s, 'voice_setup_description'));
     final voiceHelp = voice == 'active'
         ? ''
         : voice == 'provisioning'
             ? "If the number hasn't appeared yet, tap Refresh."
-            : _s(s, 'voice_help_text');
+            : _assistantNumberCopy(_s(s, 'voice_help_text'));
     final voiceAction = voice == 'active'
         ? ''
         : voice == 'provisioning'
@@ -204,7 +215,7 @@ class _CommunicationSetupScreenState extends State<CommunicationSetupScreen> {
             ),
             const SizedBox(height: 16),
             Text(
-              'Business line',
+              'Assistant number',
               style: Theme.of(context).textTheme.labelLarge?.copyWith(
                     color: scheme.onSurfaceVariant,
                     fontWeight: FontWeight.w600,
@@ -281,7 +292,9 @@ class _CommunicationSetupScreenState extends State<CommunicationSetupScreen> {
                 style: Theme.of(context).textTheme.bodyLarge,
               ),
               Text(
-                'Answers calls on this shared business line.',
+                assistant.trim().isEmpty
+                    ? 'Answers calls on this assistant number.'
+                    : 'Answers calls on ${assistant.trim()}\'s number.',
                 style: Theme.of(context)
                     .textTheme
                     .bodySmall
@@ -312,11 +325,11 @@ class _CommunicationSetupScreenState extends State<CommunicationSetupScreen> {
     switch (next) {
       case 'create_receptionist':
         msg =
-            'Next: create your first receptionist to set up the business line.';
+            'Next: create your first receptionist to set up the assistant number.';
         break;
       case 'check_voice':
         msg =
-            'Your business number is being assigned. Tap Refresh in a moment to update.';
+            'The assistant number is being assigned. Tap Refresh in a moment to update.';
         break;
       case 'activate_sms':
       case 'submit_sms':
@@ -374,7 +387,7 @@ class _CommunicationSetupScreenState extends State<CommunicationSetupScreen> {
             ),
             const SizedBox(height: 10),
             Text(
-              'Text messaging and WhatsApp for your business line are on the way. '
+              'Text messaging and WhatsApp for the assistant number are on the way. '
               'Voice calls work today — we’ll let you know when SMS and WhatsApp are ready.',
               style: Theme.of(context).textTheme.bodyMedium,
             ),

@@ -169,7 +169,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       builder: (ctx) => AlertDialog(
         title: const Text('Welcome to EchoDesk'),
         content: const Text(
-          'Create your first receptionist to answer on your business line. '
+          'Create your first receptionist to answer on the assistant number. '
           'Your AI will answer calls and book appointments into your calendar.',
         ),
         actions: [
@@ -327,7 +327,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       child: ListTile(
         title: const Text('Finish setup'),
         subtitle: const Text(
-          'Connect calendar and create your first receptionist to set up your business line.',
+          'Connect calendar and create your first receptionist to set up the assistant number.',
         ),
         trailing: const Icon(Icons.chevron_right),
         onTap: () => _pushAndRefresh('/onboarding'),
@@ -818,7 +818,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             icon: Icons.support_agent,
             title: 'No receptionists yet',
             subtitle:
-                'Create your first AI receptionist to answer on your business line.',
+                'Create your first AI receptionist to answer on the assistant number.',
             asCard: true,
             action: TextButton(
               onPressed: () => _pushAndRefresh('/receptionists/create'),

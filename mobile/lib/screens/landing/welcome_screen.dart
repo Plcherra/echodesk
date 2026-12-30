@@ -99,7 +99,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                     ),
                     const SizedBox(height: EchoDeskSpacing.sm),
                     Text(
-                      'EchoDesk answers your business line, checks Google Calendar, and books appointments while you work.',
+                      'EchoDesk answers calls on the assistant number, checks Google Calendar, and books appointments while you work.',
                       style: Theme.of(context).textTheme.bodyLarge?.copyWith(
                             color: EchoDeskColors.muted,
                             height: 1.45,
@@ -265,7 +265,7 @@ class _HeroColumn extends StatelessWidget {
         ),
         const SizedBox(height: EchoDeskSpacing.sm),
         Text(
-          'EchoDesk answers your business line, checks Google Calendar, and books appointments while you work.',
+          'EchoDesk answers calls on the assistant number, checks Google Calendar, and books appointments while you work.',
           style: Theme.of(context).textTheme.bodyLarge?.copyWith(
                 color: EchoDeskColors.muted,
                 height: 1.45,

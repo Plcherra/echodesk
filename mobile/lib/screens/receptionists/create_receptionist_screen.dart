@@ -1035,7 +1035,7 @@ class _CreateReceptionistScreenState extends State<CreateReceptionistScreen> {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('Business phone line'),
+          const Text('Assistant number'),
           const SizedBox(height: 12),
           Card(
             child: Padding(
@@ -1044,19 +1044,19 @@ class _CreateReceptionistScreenState extends State<CreateReceptionistScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Uses your existing business number',
+                    'Uses the existing assistant number',
                     style: Theme.of(context).textTheme.titleSmall?.copyWith(
                           fontWeight: FontWeight.w700,
                         ),
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    _sharedLinePhone ?? 'Shared business line',
+                    _sharedLinePhone ?? 'Shared assistant number',
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'All receptionists for this account share one phone line. '
+                    'All receptionists for this account share one assistant number. '
                     'Solo vs business only changes booking setup — not the number.',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
@@ -1082,8 +1082,8 @@ class _CreateReceptionistScreenState extends State<CreateReceptionistScreen> {
       children: [
         Text(
           _heldNumber != null
-              ? 'How should we set up the phone line?'
-              : 'How do you want to set up your business phone line?',
+              ? 'How should we set up the assistant number?'
+              : 'How do you want to set up the assistant number?',
         ),
         const SizedBox(height: 16),
         if (_heldNumbers.isNotEmpty) ...[
@@ -1098,15 +1098,15 @@ class _CreateReceptionistScreenState extends State<CreateReceptionistScreen> {
             _selectableOption(
               title: 'Get a different new number',
               subtitle:
-                  'One extra line only. Your current number stays held for 48 hours, then we release it.',
+                  'One extra number only. Your current number stays held for 48 hours, then we release it.',
               selected: _formData.phoneStrategy == 'new',
               onTap: () => setState(() => _formData.phoneStrategy = 'new'),
             ),
         ] else
           _selectableOption(
-            title: 'Get a new business number',
+            title: 'Get a new assistant number',
             subtitle:
-                "We'll set up a US business number for you. Ready quickly.",
+                "We'll set up a US assistant number for you. Ready quickly.",
             selected: _formData.phoneStrategy == 'new',
             onTap: () => setState(() => _formData.phoneStrategy = 'new'),
           ),
@@ -1819,7 +1819,11 @@ class _CreateReceptionistScreenState extends State<CreateReceptionistScreen> {
                   padding: const EdgeInsets.all(16),
                   child: Column(
                     children: [
-                      const Text('Your business line'),
+                      Text(
+                        (_successName ?? '').trim().isEmpty
+                            ? 'Assistant number'
+                            : "${_successName!.trim()}'s number",
+                      ),
                       const SizedBox(height: 8),
                       SelectableText(
                         _successPhone!,

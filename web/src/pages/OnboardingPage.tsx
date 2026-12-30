@@ -114,7 +114,7 @@ export function OnboardingPage() {
           <h1>Set up EchoDesk</h1>
           <p className="lede">
             Add your business name, connect a calendar, choose a plan, and create the receptionist
-            that answers your line.
+            that answers on the assistant number.
           </p>
         </div>
       </header>
@@ -201,7 +201,9 @@ export function OnboardingPage() {
             Create receptionist
           </Link>
         ) : null}
-        {status?.phoneNumber ? <Banner tone="ok">Your line is {status.phoneNumber}.</Banner> : null}
+        {status?.phoneNumber ? (
+          <Banner tone="ok">The assistant number is {status.phoneNumber}.</Banner>
+        ) : null}
         <button className="btn secondary" type="button" onClick={finish} disabled={busy}>
           Finish setup
         </button>

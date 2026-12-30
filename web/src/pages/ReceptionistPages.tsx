@@ -39,7 +39,7 @@ export function ReceptionistsPage() {
       <header className="page-head">
         <div>
           <h1>Receptionists</h1>
-          <p className="lede">Each business has one assistant that answers its phone line.</p>
+          <p className="lede">Each business has one assistant that answers on the assistant number.</p>
         </div>
         <Link className="btn" to={`${prefix}/receptionists/new`}>
           Create receptionist
@@ -302,7 +302,7 @@ export function CreateReceptionistPage() {
         <div>
           <h1>Create a receptionist</h1>
           <p className="lede">
-            This provisions a business phone number on your account. It does not place a call.
+            This provisions an assistant number on your account. It does not place a call.
           </p>
         </div>
       </header>

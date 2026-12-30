@@ -10,6 +10,7 @@ import '../../models/user_profile.dart';
 import '../../services/api_client.dart';
 import '../../strings.dart';
 import '../../theme/echodesk_theme.dart';
+import '../../utils/call_formatters.dart';
 import '../../widgets/account_inactive_notice.dart';
 import '../../widgets/constrained_scaffold_body.dart';
 import '../../widgets/loading_skeleton.dart';
@@ -116,7 +117,10 @@ class _ReceptionistsScreenState extends State<ReceptionistsScreen> {
             ),
             const SizedBox(height: 4),
             Text(
-              'Uses your business line as caller ID.',
+              outboundCallerCopy(
+                receptionistName: r.name,
+                phone: r.displayPhone,
+              ),
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
@@ -276,7 +280,7 @@ class _ReceptionistsScreenState extends State<ReceptionistsScreen> {
         ctaLabel: 'Connect in Settings',
         onPressed: () => context.push('/settings'),
         trailingNote: hasPending && _pendingRelease.isNotEmpty
-            ? 'Your number ${_pendingDisplay(_pendingRelease.first)} is held until you finish setup.'
+            ? 'The assistant number ${_pendingDisplay(_pendingRelease.first)} is held until you finish setup.'
             : null,
       );
     }
@@ -304,7 +308,7 @@ class _ReceptionistsScreenState extends State<ReceptionistsScreen> {
     return _buildSetupCard(
       title: 'No receptionists yet',
       body:
-          'Create your first AI receptionist to answer on your business line and book appointments.',
+          'Create your first AI receptionist to answer on the assistant number and book appointments.',
       ctaLabel: 'Create receptionist',
       onPressed: _navigateToCreate,
       showIcon: true,

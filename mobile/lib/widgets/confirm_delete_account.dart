@@ -10,7 +10,7 @@ import '../theme/echodesk_theme.dart';
 
 const _deleteAccountIntro =
     'This permanently deletes your EchoDesk account, receptionists, '
-    'call history, and bookings we stored. Your business number is released. ';
+    'call history, and bookings we stored. The assistant number is released. ';
 
 /// Copy for the delete confirmation. Apple billing continues after the
 /// EchoDesk account is gone, on every platform.

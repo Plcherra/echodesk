@@ -58,6 +58,32 @@ String truncateTranscriptPreview(String? text, {int maxLength = 80}) {
   return '${t.substring(0, maxLength).trim()}…';
 }
 
+/// Format an assistant number for copy, e.g. "+1 (617) 613-7764".
+String formatAssistantNumber(String? raw) {
+  if (raw == null) return '';
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty || trimmed == '—') return '';
+  final digits = trimmed.replaceAll(RegExp(r'\D'), '');
+  if (digits.length == 11 && digits.startsWith('1')) {
+    return '+1 (${digits.substring(1, 4)}) ${digits.substring(4, 7)}-${digits.substring(7)}';
+  }
+  if (digits.length == 10) {
+    return '+1 (${digits.substring(0, 3)}) ${digits.substring(3, 6)}-${digits.substring(6)}';
+  }
+  return trimmed;
+}
+
+/// Outbound-call sheet subtitle: the receptionist calls from its own number.
+String outboundCallerCopy({required String receptionistName, String? phone}) {
+  final name =
+      receptionistName.trim().isEmpty ? 'This assistant' : receptionistName.trim();
+  final formatted = formatAssistantNumber(phone);
+  if (formatted.isEmpty) {
+    return '$name will call from their assigned number.';
+  }
+  return '$name will call from $formatted.';
+}
+
 /// Format E.164 phone for display (e.g. "+1 (555) 123-4567" or last 4 digits masked).
 String formatPhoneForDisplay(String? raw, {bool mask = false}) {
   if (raw == null || raw.trim().isEmpty) return '—';

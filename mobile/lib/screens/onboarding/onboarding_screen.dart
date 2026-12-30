@@ -541,7 +541,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           kicker: 'Step 3 of 6',
           headline: 'Create your AI receptionist',
           body:
-              'Name your assistant, pick a voice (optional: use your own), and get a US business number that answers and books for you.',
+              'Name your assistant, pick a voice (optional: use your own), and get a US assistant number that answers and books for you.',
           footnote: 'About 3 minutes. You can change details later.',
           primaryLabel: 'Create your AI receptionist',
           onPrimary: _openCreateAssistant,
@@ -1139,8 +1139,8 @@ class _TestCallBody extends StatelessWidget {
         const SizedBox(height: EchoDeskSpacing.md),
         Text(
           hasNumber
-              ? 'Call your new business line and ask to book an appointment. Hear how your assistant answers.'
-              : 'Your number is almost ready. Refresh in a moment — provisioning usually takes a few seconds.',
+              ? 'Call the assistant number and ask to book an appointment. Hear how your assistant answers.'
+              : 'The assistant number is almost ready. Refresh in a moment — provisioning usually takes a few seconds.',
           style: Theme.of(context).textTheme.bodyLarge?.copyWith(
                 color: EchoDeskColors.muted,
                 height: 1.45,
@@ -1149,7 +1149,7 @@ class _TestCallBody extends StatelessWidget {
         const SizedBox(height: EchoDeskSpacing.xl),
         if (hasNumber) ...[
           Text(
-            'Your business line',
+            'Assistant number',
             style: Theme.of(context).textTheme.labelMedium?.copyWith(
                   color: EchoDeskColors.soft,
                 ),
@@ -1274,7 +1274,7 @@ class _ReadyBody extends StatelessWidget {
         ),
         const SizedBox(height: EchoDeskSpacing.md),
         Text(
-          'Calendar, assistant, and business line are ready. Callers can reach you — and book — anytime.',
+          'Calendar, assistant, and the assistant number are ready. Callers can reach you — and book — anytime.',
           style: Theme.of(context).textTheme.bodyLarge?.copyWith(
                 color: EchoDeskColors.muted,
                 height: 1.45,
@@ -1284,7 +1284,7 @@ class _ReadyBody extends StatelessWidget {
         if (hasNumber) ...[
           const SizedBox(height: EchoDeskSpacing.xl),
           Text(
-            'Business line',
+            'Assistant number',
             style: Theme.of(context).textTheme.labelMedium?.copyWith(
                   color: EchoDeskColors.soft,
                 ),
@@ -1333,7 +1333,7 @@ class _ReadyBody extends StatelessWidget {
             TextButton.icon(
               onPressed: onCopy,
               icon: const Icon(Icons.copy, size: 18),
-              label: const Text('Copy business number'),
+              label: const Text('Copy assistant number'),
             ),
         ],
       ],
