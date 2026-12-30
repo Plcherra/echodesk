@@ -123,8 +123,9 @@ def test_template_check_availability_success_bucket_then_times():
         voice_session=None,
     )
     assert out
-    assert "afternoon openings" in out.lower()
-    assert "what time works for you" in out.lower()
+    assert "saturday, april 11th" in out.lower()
+    assert "1 PM" in out or "1 pm" in out.lower()
+    assert "which works" in out.lower()
 
 
 def test_template_check_availability_full_openings_asks_for_time():
@@ -146,9 +147,9 @@ def test_template_check_availability_full_openings_asks_for_time():
         voice_session=None,
     )
     assert out
-    assert "full openings" in out.lower()
-    assert "what time works for you" in out.lower()
-    assert "morning and afternoon" not in out.lower()
+    assert "saturday, april 11th" in out.lower()
+    assert "9 AM" in out or "9 am" in out.lower()
+    assert "which works" in out.lower()
 
 
 @pytest.mark.parametrize(
@@ -280,9 +281,9 @@ def test_template_check_availability_list_exact_times_when_requested():
         list_exact_times=True,
     )
     assert out
-    assert "9:00 am" in out.lower()
-    assert "10:00 am" in out.lower()
-    assert "11:00 am" in out.lower()
+    assert "9 AM" in out or "9 am" in out.lower()
+    assert "10 AM" in out or "10 am" in out.lower()
+    assert "11 AM" in out or "11 am" in out.lower()
 
 
 def test_template_create_appointment_slot_unavailable_offers_suggestions():

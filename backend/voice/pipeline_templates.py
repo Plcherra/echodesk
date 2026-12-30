@@ -13,10 +13,12 @@ from voice.pipeline_transcript import is_post_booking_followup_message, normaliz
 from voice.receptionist_booking import (
     booking_confirmation_reply,
     booking_start_from_result,
+    first_availability_offer_reply,
     first_slot_datetime,
     holiday_mention,
     is_relative_date_phrase,
     spoken_weekday_date,
+    us_holiday_name,
 )
 
 logger = logging.getLogger(__name__)
@@ -398,10 +400,11 @@ def template_from_tool_result(
             day_text = clean_spoken_date_label(requested_date or "", slots) or requested_date or "that day"
             holiday = holiday_mention(first_slot_datetime(slots) or requested_date)
             if requested_time and parsed.get("slot_available") is True:
+                vs = voice_session if isinstance(voice_session, dict) else None
+                already_mentioned = bool(isinstance(vs, dict) and vs.get("holiday_mentioned"))
                 reply = f"Yes, {requested_time} on {day_text} is available. Would you like me to book it?"
-                if holiday:
+                if holiday and not already_mentioned:
                     reply = f"Yes, {requested_time} on {day_text} is available. {holiday}"
-                    vs = voice_session if isinstance(voice_session, dict) else None
                     if vs is not None:
                         vs["holiday_mentioned"] = True
                 return reply
@@ -412,19 +415,26 @@ def template_from_tool_result(
                         f"I found {slots_sentence(slots)} for {day_text}. Which works best?"
                     )
                 return f"I don't see {requested_time} available. I found {slots_sentence(slots)}. Which works best?"
+            periods = parsed.get("summary_periods") if isinstance(parsed.get("summary_periods"), list) else []
+            periods_norm = [p.lower() for p in periods if isinstance(p, str)]
+            if not periods_norm:
+                periods_norm = _infer_summary_periods_from_slots(slots)
+            suggested = parsed.get("suggested_slots") if isinstance(parsed.get("suggested_slots"), list) else slots
             if list_exact_times:
-                reply = f"I found {slots_sentence(slots)} for {day_text}. Which works best?"
+                reply = first_availability_offer_reply(
+                    slots=slots,
+                    suggested_slots=slots[:3],
+                    periods=periods_norm,
+                )
             else:
-                periods = parsed.get("summary_periods") if isinstance(parsed.get("summary_periods"), list) else []
-                periods_norm = [p.lower() for p in periods if isinstance(p, str)]
-                if not periods_norm:
-                    periods_norm = _infer_summary_periods_from_slots(slots)
-                reply = _availability_reply_bucket_first(day_text, slots, periods_norm)
-            if holiday:
-                vs = voice_session if isinstance(voice_session, dict) else None
-                if vs is not None:
-                    vs["holiday_mentioned"] = True
-                return f"{reply} {holiday}"
+                reply = first_availability_offer_reply(
+                    slots=slots,
+                    suggested_slots=suggested or slots,
+                    periods=periods_norm,
+                )
+            vs = voice_session if isinstance(voice_session, dict) else None
+            if us_holiday_name(first_slot_datetime(slots)) and vs is not None:
+                vs["holiday_mentioned"] = True
             return reply
         if requested_time and parsed.get("outside_hours") is True:
             return (

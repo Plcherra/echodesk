@@ -50,6 +50,8 @@ def test_availability_template_speaks_weekday_and_date_not_relative_phrase():
     assert "friday, january 1st" in lower
     assert "three days from now" not in lower
     assert "new year's day" in lower
+    assert "morning and afternoon" in lower
+    assert "which works" in lower
 
 
 def test_exact_time_confirm_speaks_concrete_date():
@@ -75,6 +77,72 @@ def test_exact_time_confirm_speaks_concrete_date():
     assert "three days from now" not in lower
     assert "new year's day" in lower
     assert "still want it" in lower
+
+
+def test_exact_time_does_not_reask_holiday_after_first_offer():
+    payload = json.dumps(
+        {
+            "success": True,
+            "slot_available": True,
+            "exact_slots": [NYD_NOON],
+            "suggested_slots": [NYD_NOON],
+        }
+    )
+    out = template_from_tool_result(
+        "check_availability",
+        payload,
+        requested_date="three days from now",
+        requested_time="12 pm",
+        voice_session={"holiday_mentioned": True},
+    )
+    assert out
+    assert "still want it" not in out.lower()
+    assert "friday, january 1st" in out.lower()
+
+
+def test_non_holiday_first_offer_uses_weekday_and_times():
+    payload = json.dumps(
+        {
+            "success": True,
+            "suggested_slots": [
+                "2027-01-08T08:00:00-05:00",
+                "2027-01-08T09:00:00-05:00",
+                "2027-01-08T10:00:00-05:00",
+            ],
+            "exact_slots": [
+                "2027-01-08T08:00:00-05:00",
+                "2027-01-08T09:00:00-05:00",
+                "2027-01-08T10:00:00-05:00",
+            ],
+            "summary_periods": ["morning", "afternoon"],
+        }
+    )
+    out = template_from_tool_result(
+        "check_availability",
+        payload,
+        requested_date="next Friday",
+        requested_time=None,
+        voice_session={},
+    )
+    assert out
+    assert out.startswith("On Friday, January 8th I have")
+    assert "8 AM" in out and "9 AM" in out and "10 AM" in out
+    assert "which works" in out.lower()
+    assert "holiday" not in out.lower()
+
+
+def test_llm_first_offer_is_rewritten_with_weekday_and_holiday():
+    from voice.receptionist_booking import first_availability_offer_reply
+
+    rewritten = first_availability_offer_reply(
+        slots=[NYD_8AM, NYD_9AM, NYD_10AM, NYD_NOON],
+        suggested_slots=[NYD_8AM, NYD_9AM, NYD_10AM],
+        periods=["morning", "afternoon"],
+    )
+    assert rewritten == (
+        "Friday, January 1st is New Year's Day — I have morning and afternoon openings: "
+        "8 AM, 9 AM, or 10 AM. Which works?"
+    )
 
 
 def test_llm_reply_rewrites_relative_date_alongside_concrete_date():
@@ -125,6 +193,37 @@ def test_extract_caller_name_from_reply_and_explicit_phrase():
     assert extract_caller_name("Pedro", awaiting_name=True) == "Pedro"
     assert extract_caller_name("My name is Pedro Alvarez") == "Pedro Alvarez"
     assert extract_caller_name("Yes, please.", awaiting_name=True) is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "I'm calling to book",
+        "I'm calling to Qa test and Ai receptionist.",
+        "I'm looking for an appointment",
+        "I'm just wondering",
+        "Hey there. I'm calling to Qa test and Ai receptionist. I'm recording this call for my notes.",
+    ],
+)
+def test_opening_non_names_are_not_inferred(text: str):
+    assert extract_caller_name(text) is None
+    assert extract_caller_name(text, awaiting_name=False) is None
+
+
+def test_explicit_self_introductions_are_accepted():
+    assert extract_caller_name("Hi, this is Maria") == "Maria"
+    assert extract_caller_name("My name is Pedro") == "Pedro"
+    assert extract_caller_name("this is Maria calling") == "Maria"
+
+
+def test_name_answer_overrides_and_title_cases_short_reply():
+    assert extract_caller_name("Qa test.", awaiting_name=True) in {"QA Test", "Qa Test"}
+    session = {"caller_name": "Calling To", "awaiting_caller_name": True}
+    answered = extract_caller_name("Qa test.", awaiting_name=True)
+    assert answered
+    session["caller_name"] = answered
+    assert session["caller_name"] != "Calling To"
+    assert "Calling" not in session["caller_name"]
 
 
 def test_booking_args_store_caller_name_on_summary_and_notes():
