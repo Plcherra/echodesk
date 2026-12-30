@@ -2,7 +2,7 @@
 
 Implementation: `backend/voice/pipeline.py` (Deepgram → Grok → TTS). WebSocket entry: `backend/voice/handler.py` → `run_voice_pipeline`.
 
-Live TTS default is **Google Neural2**. If the receptionist has **`voice_clone_id`**, `resolve_tts_voice` sets `provider=pocket` and `tts_facade` calls the localhost Pocket sidecar (`backend/voice/pocket_tts.py`). Pocket failure falls back to the Google preset.
+Live TTS default is **Google Neural2**. Owners can also pick **Chirp 3 HD** presets (`en-US-Chirp3-HD-*`) in the app or web. Chirp requests use plain text, `speaking_rate` from **`VOICE_CHIRP_SPEAKING_RATE`** (default `1.0`), and omit pitch. Existing receptionists keep their stored Neural2 `voice_id` until an owner chooses a new preset. If Chirp synthesis fails, the call falls back to **`GOOGLE_TTS_BACKUP_VOICE_NAME`** (Neural2). If the receptionist has **`voice_clone_id`**, `resolve_tts_voice` sets `provider=pocket` and `tts_facade` calls the localhost Pocket sidecar (`backend/voice/pocket_tts.py`). Pocket failure falls back to the Google preset.
 
 ## Turn lifecycle
 

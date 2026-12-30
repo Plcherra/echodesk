@@ -124,4 +124,12 @@ export const VOICE_PRESETS = [
   { key: "premium_concierge", label: "Premium Concierge" },
   { key: "energetic_upbeat", label: "Energetic & Upbeat" },
   { key: "confident_clear", label: "Confident & Clear" },
+  { key: "chirp_hd_charon", label: "Natural Male — Charon" },
+  { key: "chirp_hd_orus", label: "Natural Male — Orus" },
+  { key: "chirp_hd_puck", label: "Natural Male — Puck" },
+  { key: "chirp_hd_fenrir", label: "Natural Male — Fenrir" },
+  { key: "chirp_hd_aoede", label: "Natural Female — Aoede" },
+  { key: "chirp_hd_kore", label: "Natural Female — Kore" },
+  { key: "chirp_hd_leda", label: "Natural Female — Leda" },
+  { key: "chirp_hd_zephyr", label: "Natural Female — Zephyr" },
 ] as const;

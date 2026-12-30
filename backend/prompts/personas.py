@@ -79,9 +79,25 @@ def get_persona(key: str | None) -> ReceptionistPersona:
     return PERSONAS.get(normalized) or PERSONAS[DEFAULT_PERSONA_KEY]
 
 
+# Chirp 3 HD presets reuse the closest existing persona; Neural2 mappings stay unchanged.
+_CHIRP_PRESET_PERSONAS = {
+    "chirp_hd_charon": "professional_office",
+    "chirp_hd_orus": "warm_local_service",
+    "chirp_hd_puck": "upbeat_events",
+    "chirp_hd_fenrir": "conservative_care",
+    "chirp_hd_aoede": "warm_local_service",
+    "chirp_hd_kore": "professional_office",
+    "chirp_hd_leda": "warm_local_service",
+    "chirp_hd_zephyr": "upbeat_events",
+}
+
+
 def infer_persona_key_from_voice_preset(voice_preset_key: str | None) -> str:
     key = (voice_preset_key or "").strip()
     for persona in PERSONAS.values():
         if persona.voice_preset_key == key:
             return persona.key
+    mapped = _CHIRP_PRESET_PERSONAS.get(key)
+    if mapped:
+        return mapped
     return DEFAULT_PERSONA_KEY

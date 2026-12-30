@@ -100,7 +100,7 @@ Verification failures log **`client_ip`** (structured) — grep **`Telnyx webhoo
 
 ## Pocket TTS voice clones (hybrid)
 
-Pocket is a **localhost sidecar** on the shared Clarity + EchoDesk VPS (`127.0.0.1:8100`). Google Neural2 remains the default for presets.
+Pocket is a **localhost sidecar** on the shared Clarity + EchoDesk VPS (`127.0.0.1:8100`). Google Neural2 remains the default for existing receptionists. Chirp 3 HD presets are optional and selected per receptionist; they do not auto-migrate stored `voice_id` values.
 
 **Fallback:** clone synth failure or unhealthy sidecar → one spoken notice (“using a backup voice for a minute”) then Google preset for the rest of the call. Logs: **`[TTS_METER]`** (`provider`, `chars`, `synth_ms`, `cache_hit`, `fallback_used`), **`pocket_fallback_used`**, **`pocket_fallback_spike`**.
 
