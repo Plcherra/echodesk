@@ -95,6 +95,9 @@ class _Query:
     def order(self, *_args: Any, **_kwargs: Any) -> "_Query":
         return self
 
+    def limit(self, *_args: Any, **_kwargs: Any) -> "_Query":
+        return self
+
     def execute(self) -> _Result:
         return _Result(self._data)
 
@@ -142,3 +145,29 @@ def test_custom_prompt_is_wrapped_with_non_negotiable_guardrails() -> None:
     assert voice_preset_key == "premium_concierge"
     assert greeting_source == "fallback"
     assert identity == "Eve"
+
+
+def test_fetch_reads_optional_walk_in_policy_from_receptionist_context() -> None:
+    supabase = _Supabase(
+        {
+            "receptionists": [
+                {
+                    "id": "rec-1",
+                    "name": "Eve",
+                    "assistant_identity": "Eve",
+                    "phone_number": "+16176137764",
+                    "calendar_id": "primary",
+                    "system_prompt": "",
+                    "extra_instructions": "",
+                    "greeting": "",
+                    "voice_id": "",
+                    "voice_preset_key": "premium_concierge",
+                    "walk_in_policy": "Walk-ins are welcome before 3 PM",
+                    "mode": "personal",
+                }
+            ]
+        }
+    )
+    built = _build_from_supabase_sync("rec-1", supabase)
+    assert built.walk_in_policy == "Walk-ins are welcome before 3 PM"
+    assert "Walk-in policy: Walk-ins are welcome before 3 PM" in built.prompt
