@@ -340,12 +340,12 @@ def test_final_confirmation_recaps_name_weekday_date_and_time():
     assert out == "You're all set, Pedro — Friday, January 1st at 12 PM."
 
 
-def test_confirmation_sms_line_is_short_and_only_when_attempted():
+def test_confirmation_sms_line_is_never_spoken():
     assert truth_aware_sms_line({"sms": {}}) == ""
-    line = truth_aware_sms_line({"sms": {"attempted": True, "api_accepted": True}})
-    assert line == "I'll text you a confirmation."
-    recap = booking_confirmation_reply(start=NYD_NOON, caller_name="Pedro", sms_line=line)
-    assert recap == "You're all set, Pedro — Friday, January 1st at 12 PM. I'll text you a confirmation."
+    assert truth_aware_sms_line({"sms": {"attempted": True, "api_accepted": True}}) == ""
+    recap = booking_confirmation_reply(start=NYD_NOON, caller_name="Pedro", sms_line="")
+    assert recap == "You're all set, Pedro — Friday, January 1st at 12 PM."
+    assert "text" not in recap.lower()
     assert "messaging delivery" not in recap.lower()
 
 

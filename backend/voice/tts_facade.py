@@ -309,11 +309,9 @@ async def _send_mulaw_chunks(
 async def _google_synthesize_to_mulaw(
     text: str,
     voice: ResolvedTtsVoice,
-    *,
-    use_backup_voice: bool = False,
 ) -> bytes:
     allowlist = google_voice_allowlist()
-    vname = settings.google_tts_backup_voice_name if use_backup_voice else voice.google_voice_name
+    vname = voice.google_voice_name
     assert_voice_allowed(
         vname,
         allowlist=allowlist,
@@ -423,7 +421,7 @@ async def _synthesize_to_mulaw(
                 )
         else:
             logger.warning("[TTS] pocket_unhealthy fallback=google clone_id=%s", voice.voice_clone_id)
-        audio = await _google_synthesize_to_mulaw(text, voice, use_backup_voice=False)
+        audio = await _google_synthesize_to_mulaw(text, voice)
         _meter_tts(
             provider="google",
             receptionist_id=receptionist_id,
@@ -435,7 +433,7 @@ async def _synthesize_to_mulaw(
         )
         _note_pocket_fallback_spike()
         return audio, "google", True
-    audio = await _google_synthesize_to_mulaw(text, voice, use_backup_voice=False)
+    audio = await _google_synthesize_to_mulaw(text, voice)
     _meter_tts(
         provider="google",
         receptionist_id=receptionist_id,
@@ -459,22 +457,59 @@ async def synthesize_to_mulaw_bytes(
     force_google: bool = False,
 ) -> bytes:
     """Synthesize without sending. Used to overlap clone greeting with the consent clip."""
-    voice: ResolvedTtsVoice | None = config.get("resolved_tts_voice")
-    if voice is None:
-        raise PocketTtsError("missing resolved_tts_voice")
-    prepared = _prepare_text_for_tts(text)
-    if not prepared.strip():
+    try:
+        voice: ResolvedTtsVoice | None = config.get("resolved_tts_voice")
+        if voice is None:
+            raise PocketTtsError("missing resolved_tts_voice")
+        prepared = _prepare_text_for_tts(text)
+        if not prepared.strip():
+            return b""
+        audio, _provider, _fell_back = await _synthesize_to_mulaw(
+            prepared,
+            voice,
+            receptionist_id=config.get("receptionist_id"),
+            force_google=force_google,
+        )
+        return audio
+    except Exception as err:
+        logger.exception("[TTS] synthesize_to_mulaw_bytes failed: %s", err)
         return b""
-    audio, _provider, _fell_back = await _synthesize_to_mulaw(
-        prepared,
-        voice,
-        receptionist_id=config.get("receptionist_id"),
-        force_google=force_google,
-    )
-    return audio
 
 
 async def generate_and_send_tts(
+    text: str,
+    config: dict[str, Any],
+    on_audio: Callable[[bytes], Awaitable[None]],
+    on_error: Optional[Callable[[Exception], None]] = None,
+    is_fallback: bool = False,
+    _tts_failure_logged: Optional[list[bool]] = None,
+    trace_label: str | None = None,
+    force_google: bool = False,
+    prepared_audio: bytes | None = None,
+) -> None:
+    """Generate TTS and send via callback (Google Cloud TTS + chunking)."""
+    try:
+        await _generate_and_send_tts(
+            text,
+            config,
+            on_audio,
+            on_error,
+            is_fallback=is_fallback,
+            _tts_failure_logged=_tts_failure_logged,
+            trace_label=trace_label,
+            force_google=force_google,
+            prepared_audio=prepared_audio,
+        )
+    except Exception as err:
+        logger.exception("[TTS] generate_and_send_tts crashed: %s", err)
+        if on_error:
+            try:
+                on_error(err)
+            except Exception as callback_err:
+                logger.warning("[TTS] on_error callback failed: %s", callback_err)
+
+
+async def _generate_and_send_tts(
     text: str,
     config: dict[str, Any],
     on_audio: Callable[[bytes], Awaitable[None]],
@@ -561,7 +596,6 @@ async def generate_and_send_tts(
             label=label,
             request_index=request_index,
             voice=voice.google_voice_name,
-            backup=False,
             utterance_id=utterance_id,
             tts_provider=voice.provider,
             clone_id=voice.voice_clone_id,
@@ -586,7 +620,7 @@ async def generate_and_send_tts(
             if not config.get("pocket_fallback_notice_played"):
                 try:
                     notice = _prepare_text_for_tts(POCKET_FALLBACK_NOTICE)
-                    notice_audio = await _google_synthesize_to_mulaw(notice, voice, use_backup_voice=False)
+                    notice_audio = await _google_synthesize_to_mulaw(notice, voice)
                     config["pocket_fallback_notice_played"] = True
                     if mark_tts_sending(config, utterance_id):
                         await _send_mulaw_chunks(
@@ -620,7 +654,6 @@ async def generate_and_send_tts(
             label=label,
             request_index=request_index,
             audio_bytes=len(audio),
-            backup=False,
             utterance_id=utterance_id,
             tts_provider=provider_used,
             clone_id=voice.voice_clone_id,
@@ -643,7 +676,12 @@ async def generate_and_send_tts(
             config["last_tts_playback_seconds"] = (len(audio) / 8000.0) if audio else 0.0
             finish_tts_utterance(config, utterance_id)
     except Exception as err:
-        logger.exception("[TTS] primary voice failed provider=%s: %s", getattr(voice, "provider", None), err)
+        logger.exception(
+            "[TTS] synthesis failed provider=%s voice=%s: %s",
+            getattr(voice, "provider", None),
+            getattr(voice, "google_voice_name", None),
+            err,
+        )
         mark_voice_event(
             call_control_id,
             "tts_primary_failed",
@@ -651,62 +689,17 @@ async def generate_and_send_tts(
             label=label,
             request_index=request_index,
             error=str(err),
+            voice=getattr(voice, "google_voice_name", None),
         )
-        try:
-            backup_utterance_id = begin_tts_utterance(config, label=label)
-            mark_voice_event(
-                call_control_id,
-                "tts_synthesis_start",
-                commit_id=commit_id,
-                label=label,
-                request_index=request_index,
-                voice=settings.google_tts_backup_voice_name,
-                backup=True,
-                utterance_id=backup_utterance_id,
-            )
-            audio = await _google_synthesize_to_mulaw(use_text, voice, use_backup_voice=True)
-            if not mark_tts_sending(config, backup_utterance_id):
-                logger.info("[TTS] backup_utterance_interrupted_before_send utterance_id=%s", backup_utterance_id)
-                return
-            mark_voice_event(
-                call_control_id,
-                "tts_synthesis_end",
-                commit_id=commit_id,
-                label=label,
-                request_index=request_index,
-                audio_bytes=len(audio),
-                backup=True,
-                utterance_id=backup_utterance_id,
-            )
-            await _send_mulaw_chunks(
-                audio,
-                on_audio,
-                settings.tts_mulaw_chunk_bytes,
-                config=config,
-                utterance_id=backup_utterance_id,
-                call_control_id=call_control_id,
-                commit_id=commit_id,
-                label=label,
-                request_index=request_index,
-            )
-            if not is_tts_utterance_interrupted(config, backup_utterance_id):
-                config["last_tts_audio_bytes"] = len(audio)
-                config["last_tts_playback_seconds"] = (len(audio) / 8000.0) if audio else 0.0
-                finish_tts_utterance(config, backup_utterance_id)
-        except Exception as err2:
-            logger.exception("[TTS] Google backup voice failed: %s", err2)
-            mark_voice_event(
-                call_control_id,
-                "tts_backup_failed",
-                commit_id=commit_id,
-                label=label,
-                request_index=request_index,
-                error=str(err2),
-            )
-            if on_error:
-                on_error(err2)
-            if not is_fallback:
-                await generate_and_send_tts(
+        finish_tts_utterance(config, utterance_id)
+        if on_error:
+            try:
+                on_error(err)
+            except Exception as callback_err:
+                logger.warning("[TTS] on_error callback failed: %s", callback_err)
+        if not is_fallback:
+            try:
+                await _generate_and_send_tts(
                     "I'm sorry, I'm having trouble. Please try again.",
                     config,
                     on_audio,
@@ -715,6 +708,8 @@ async def generate_and_send_tts(
                     _tts_failure_logged=tts_logged,
                     trace_label="tts_fallback",
                 )
+            except Exception as apology_err:
+                logger.exception("[TTS] apology utterance failed: %s", apology_err)
 
 
 async def warm_tts_phrase_cache(config: dict[str, Any], phrases: tuple[str, ...] | None = None) -> int:
@@ -732,7 +727,7 @@ async def warm_tts_phrase_cache(config: dict[str, Any], phrases: tuple[str, ...]
         if not prepared:
             continue
         try:
-            await _google_synthesize_to_mulaw(prepared, voice, use_backup_voice=False)
+            await _google_synthesize_to_mulaw(prepared, voice)
             warmed += 1
         except Exception as err:
             logger.warning("[TTS] common phrase warmup failed phrase=%r error=%s", phrase[:40], err)

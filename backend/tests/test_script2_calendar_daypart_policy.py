@@ -341,4 +341,5 @@ def test_prompts_require_answering_compound_policy_questions():
         assert "refund" in lower
         assert "never invent" in lower
         assert "answer both" in lower or "answer both in one" in lower
-    assert "do not have" in prompt.lower() or "not on file" in prompt.lower()
+    assert "take a message" in prompt.lower()
+    assert "on file" not in prompt.lower()

@@ -162,7 +162,10 @@ def test_fetch_prompt_includes_walk_in_policy_and_blank_name_greeting():
             "reminder_rules": [],
         }
     )
-    prompt, greeting, *_rest = _build_from_supabase_sync("rec-1", supabase)
+    built = _build_from_supabase_sync("rec-1", supabase)
+    prompt, greeting = built.prompt, built.greeting
+    assert built.walk_in_policy == "Appointments only, no walk-ins."
     assert "walk_in_policy: Appointments only, no walk-ins." in prompt
+    assert "Walk-in policy: Appointments only, no walk-ins." in prompt
     assert greeting == "Hello, thanks for calling. How can I help you today?"
     assert "Thanks for calling ." not in greeting

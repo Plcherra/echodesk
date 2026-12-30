@@ -1,6 +1,6 @@
 """Curated voice presets for receptionist creation and settings.
    Mobile uses preset keys only; voice_id (google_voice_name) is resolved server-side.
-   Picker presets are Chirp 3 HD. Neural2 remains the internal backup/fallback voice.
+   Picker presets are Chirp 3 HD voices with a working in-app preview.
    Legacy Neural2 preset keys and voice ids map to the closest Chirp equivalent.
 """
 
@@ -40,20 +40,7 @@ NEURAL2_VOICE_TO_CHIRP_PRESET: dict[str, str] = {
     "en-US-Neural2-H": "chirp_hd_leda",
 }
 
-NEURAL2_MALE_VOICE_IDS = frozenset(
-    {"en-US-Neural2-A", "en-US-Neural2-D", "en-US-Neural2-I", "en-US-Neural2-J"}
-)
-NEURAL2_FEMALE_VOICE_IDS = frozenset(
-    {
-        "en-US-Neural2-C",
-        "en-US-Neural2-E",
-        "en-US-Neural2-F",
-        "en-US-Neural2-G",
-        "en-US-Neural2-H",
-    }
-)
-
-# Chirp 3 HD picker presets only. Neural2 is backup/fallback, not shown in app/web.
+# Chirp 3 HD picker presets with a working mobile preview.
 VOICE_PRESETS: list[dict[str, Any]] = [
     {
         "key": "chirp_hd_aoede",
@@ -323,7 +310,7 @@ def resolve_tts_voice(
 
 
 def google_voice_allowlist() -> frozenset[str]:
-    """Allowed Google voice names: env list, or Chirp presets + Neural2 backup/default."""
+    """Allowed Google voice names: env list, or Chirp presets plus the mapped default."""
     raw = (settings.google_tts_voice_allowlist or "").strip()
     if raw:
         return frozenset(x.strip() for x in raw.split(",") if x.strip())
@@ -332,10 +319,14 @@ def google_voice_allowlist() -> frozenset[str]:
         gn = (p.get("google_voice_name") or "").strip()
         if gn:
             names.add(gn)
-    names.update(NEURAL2_MALE_VOICE_IDS)
-    names.update(NEURAL2_FEMALE_VOICE_IDS)
-    names.add((settings.google_tts_default_voice_name or "").strip())
-    names.add((settings.google_tts_backup_voice_name or "").strip())
+    default_name = (settings.google_tts_default_voice_name or ENV_DEFAULT_VOICE_ID or "").strip()
+    mapped_default = infer_preset_key_from_voice_id(default_name)
+    if mapped_default:
+        mapped_voice = _chirp_voice_name_for_preset(mapped_default)
+        if mapped_voice:
+            names.add(mapped_voice)
+    elif default_name and not is_neural2_voice_id(default_name):
+        names.add(default_name)
     names.add((ENV_DEFAULT_VOICE_ID or "").strip())
     return frozenset(n for n in names if n)
 

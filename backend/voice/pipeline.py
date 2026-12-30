@@ -35,10 +35,13 @@ from voice.pipeline_constants import (
     voice_debounce_fallback_ms,
     voice_debounce_ms,
 )
+from voice.business_faq import deterministic_business_info_reply
+from voice.service_info import answer_service_info_question
 from voice.pipeline_templates import (
     deterministic_farewell_reply,
     deterministic_post_booking_reply,
     log_availability_guard,
+    mark_booking_recap_spoken,
     template_from_tool_result,
     truth_aware_sms_line,
     unavailable_requested_time_reply,
@@ -46,11 +49,13 @@ from voice.pipeline_templates import (
 from voice.receptionist_booking import (
     booking_confirmation_reply,
     assistant_asked_for_name,
+    capture_name_or_reask,
     extract_caller_name,
     first_availability_offer_reply,
     first_slot_datetime,
     is_affirmative_reply,
     is_declining_reply,
+    note_name_question_asked,
     rewrite_relative_dates_in_reply,
     spoken_weekday_date,
     us_holiday_name,
@@ -587,6 +592,10 @@ async def run_voice_pipeline(
                             voice_session=vs_early,
                         )
                     reply = reply or "Can I have your name for the appointment?"
+                    if reply == "Can I have your name for the appointment?":
+                        note_name_question_asked(vs_early)
+                    elif vs_early.get("booking_completed"):
+                        mark_booking_recap_spoken(vs_early)
                 else:
                     reply = "That's a holiday — still want that appointment?"
                 if reply:
@@ -602,8 +611,8 @@ async def run_voice_pipeline(
             if user_text and vs_early.get("awaiting_caller_name"):
                 history.append({"role": "user", "content": user_text})
                 _record_spoken("user", user_text)
-                if captured_name:
-                    vs_early["awaiting_caller_name"] = False
+                captured_name, reask = capture_name_or_reask(user_text, vs_early)
+                if captured_name and not reask:
                     pending = vs_early.get("pending_booking") if isinstance(vs_early.get("pending_booking"), dict) else None
                     reply = None
                     if pending:
@@ -628,8 +637,10 @@ async def run_voice_pipeline(
                         service_name=vs_early.get("booked_service_name"),
                         price_cents=vs_early.get("booked_price_cents"),
                     )
+                    if vs_early.get("booking_completed") or (reply or "").lower().startswith("you're all set"):
+                        mark_booking_recap_spoken(vs_early)
                 else:
-                    reply = "Can I have your name for the appointment?"
+                    reply = reask or "Can I have your name for the appointment?"
                 history.append({"role": "assistant", "content": reply})
                 _record_spoken("assistant", reply)
                 await generate_and_send_tts(
@@ -783,6 +794,57 @@ async def run_voice_pipeline(
                     )
 
             vs = config.get("voice_session") or {}
+            services = config.get("services") if isinstance(config.get("services"), list) else []
+            if not services and config.get("receptionist_id"):
+                try:
+                    sb = create_service_role_client()
+                    services = (
+                        sb.table("services")
+                        .select("id, name, duration_minutes, price_cents")
+                        .eq("receptionist_id", config.get("receptionist_id"))
+                        .execute()
+                        .data
+                        or []
+                    )
+                    config["services"] = services
+                except Exception:
+                    services = []
+            service_reply = answer_service_info_question(user_text or "", services)
+            if service_reply:
+                history.append({"role": "user", "content": user_text})
+                history.append({"role": "assistant", "content": service_reply})
+                _record_spoken("user", user_text)
+                _record_spoken("assistant", service_reply)
+                await generate_and_send_tts(
+                    service_reply,
+                    config,
+                    on_audio,
+                    on_error,
+                    _tts_failure_logged=tts_failure_logged,
+                    trace_label="service_info",
+                )
+                return
+            faq_reply = deterministic_business_info_reply(user_text or "", config)
+            if faq_reply:
+                history.append({"role": "user", "content": user_text})
+                history.append({"role": "assistant", "content": faq_reply})
+                _record_spoken("user", user_text)
+                _record_spoken("assistant", faq_reply)
+                logger.info(
+                    "[turn] TTS started commit_id=%s response_len=%d (business_faq)",
+                    cid,
+                    len(faq_reply),
+                )
+                await generate_and_send_tts(
+                    faq_reply,
+                    config,
+                    on_audio,
+                    on_error,
+                    _tts_failure_logged=tts_failure_logged,
+                    trace_label="business_faq",
+                )
+                return
+
             dpb = deterministic_post_booking_reply(user_text, vs if isinstance(vs, dict) else {})
             if dpb:
                 history.append({"role": "user", "content": user_text})
@@ -804,21 +866,7 @@ async def run_voice_pipeline(
                 )
                 return
 
-            services = config.get("services") if isinstance(config.get("services"), list) else []
-            if not services and config.get("receptionist_id"):
-                try:
-                    sb = create_service_role_client()
-                    services = (
-                        sb.table("services")
-                        .select("id, name, duration_minutes, price_cents")
-                        .eq("receptionist_id", config.get("receptionist_id"))
-                        .execute()
-                        .data
-                        or []
-                    )
-                    config["services"] = services
-                except Exception:
-                    services = []
+            services = config.get("services") if isinstance(config.get("services"), list) else services
             deterministic = resolve_deterministic_turn(
                 user_text,
                 offered_slots_state=offered_slots_state,
@@ -926,6 +974,11 @@ async def run_voice_pipeline(
                         )
                     if templated:
                         logger.info("[CALL_DIAG] template_response_used type=%s", fast_tool_name)
+                        vs_fast = config.get("voice_session") if isinstance(config.get("voice_session"), dict) else {}
+                        if fast_tool_name == "create_appointment" and vs_fast.get("booking_completed"):
+                            mark_booking_recap_spoken(vs_fast)
+                        elif templated == "Can I have your name for the appointment?":
+                            note_name_question_asked(vs_fast)
                         history.append({"role": "assistant", "content": templated})
                         _record_spoken("assistant", templated)
                         logger.info(
@@ -979,7 +1032,11 @@ async def run_voice_pipeline(
 
             vs_after = config.get("voice_session") if isinstance(config.get("voice_session"), dict) else {}
             offered = offered_slots_state.get("exact_slots") or offered_slots_state.get("suggested_slots") or []
-            if vs_after.get("just_booked"):
+            faq_after = deterministic_business_info_reply(user_text or "", config)
+            if faq_after:
+                response = faq_after
+                vs_after["just_booked"] = False
+            elif vs_after.get("just_booked") and not vs_after.get("booking_recap_spoken"):
                 response = booking_confirmation_reply(
                     start=vs_after.get("booked_start"),
                     caller_name=vs_after.get("caller_name"),
@@ -987,6 +1044,8 @@ async def run_voice_pipeline(
                     service_name=vs_after.get("booked_service_name"),
                     price_cents=vs_after.get("booked_price_cents"),
                 )
+                mark_booking_recap_spoken(vs_after)
+            elif vs_after.get("just_booked"):
                 vs_after["just_booked"] = False
             elif vs_after.get("awaiting_holiday_confirm"):
                 pending_start = ""
@@ -1006,6 +1065,7 @@ async def run_voice_pipeline(
                 ) or response
             elif vs_after.get("awaiting_caller_name"):
                 response = "Can I have your name for the appointment?"
+                note_name_question_asked(vs_after)
             else:
                 offered_list = offered if isinstance(offered, list) else []
                 response = rewrite_relative_dates_in_reply(response, offered_list)

@@ -21,30 +21,49 @@ _NAME_STOPWORDS = frozenset({
     "yes", "yeah", "yep", "yup", "no", "nope", "ok", "okay", "sure", "please",
     "thanks", "thank", "you", "hi", "hello", "hey", "book", "booking",
     "appointment", "that", "this", "it", "works", "good", "fine", "great",
-    "noon", "midnight", "today", "tomorrow", "morning", "afternoon", "evening",
     "calling", "looking", "trying", "wondering", "checking", "interested",
     "just", "here", "a", "an", "the", "not", "to", "for", "with", "from",
     "about", "need", "want", "wanted", "gonna", "going", "hoping", "available",
     "availability", "schedule", "scheduling", "reschedule", "cancel",
+    "speaking", "said", "few", "times", "now", "again", "already",
+})
+
+_NAME_FILLERS = frozenset({
+    "um", "uh", "hmm", "er", "ah", "well", "so", "like",
+    "it's", "its", "it", "is", "that's", "thats", "that", "this",
+    "still", "just", "actually", "yeah", "yes", "please",
+    "my", "name", "i'm", "im", "i", "am", "i've", "ive",
+    "the", "a", "an",
+})
+
+_NON_NAME_GERUNDS = frozenset({
+    "calling", "looking", "trying", "wondering", "checking",
+    "hoping", "booking", "scheduling", "going", "coming", "saying",
 })
 
 _NAME_TOKEN_RE = re.compile(r"^[A-Za-z][A-Za-z'\-]*$")
-_GERUND_RE = re.compile(r"^[A-Za-z]+ing$", re.IGNORECASE)
+_MAX_NAME_TOKENS = 3
+MAX_NAME_QUESTION_ASKS = 2
+
+_NATO_ALPHABET = {
+    "alpha": "A", "bravo": "B", "charlie": "C", "delta": "D", "echo": "E",
+    "foxtrot": "F", "golf": "G", "hotel": "H", "india": "I", "juliet": "J",
+    "juliett": "J", "kilo": "K", "lima": "L", "mike": "M", "november": "N",
+    "oscar": "O", "papa": "P", "quebec": "Q", "romeo": "R", "sierra": "S",
+    "tango": "T", "uniform": "U", "victor": "V", "whiskey": "W", "xray": "X",
+    "x-ray": "X", "yankee": "Y", "zulu": "Z",
+}
 
 _MY_NAME_RE = re.compile(
-    r"\b(?:my name is|name's|name is)\s+"
-    r"([A-Za-z][A-Za-z'\-]+(?:\s+[A-Za-z][A-Za-z'\-]+)?)",
+    r"\b(?:my name is|name's|name is)\s+(.+)$",
     re.IGNORECASE,
 )
 _THIS_IS_NAME_RE = re.compile(
-    r"\bthis is\s+"
-    r"([A-Za-z][A-Za-z'\-]+(?:\s+(?!speaking\b|calling\b)[A-Za-z][A-Za-z'\-]+)?)"
-    r"(?:\s+(?:speaking|calling))?\b",
+    r"\bthis is\s+(.+)$",
     re.IGNORECASE,
 )
 _AWAITING_SELF_ID_RE = re.compile(
-    r"\b(?:i am|i'm|it's|it is)\s+"
-    r"([A-Za-z][A-Za-z'\-]+(?:\s+[A-Za-z][A-Za-z'\-]+)?)",
+    r"\b(?:i am|i'm|it's|it is|that's|that is)\s+(.+)$",
     re.IGNORECASE,
 )
 _ASKED_FOR_NAME_RE = re.compile(
@@ -52,6 +71,9 @@ _ASKED_FOR_NAME_RE = re.compile(
     r"can i have your name|who(?:'s| is) this for)\b",
     re.IGNORECASE,
 )
+_AS_IN_RE = re.compile(r"\b([A-Za-z])\s+as\s+in\s+[A-Za-z\-]+\b", re.IGNORECASE)
+_HYPHEN_LETTERS_RE = re.compile(r"\b[A-Za-z](?:\s*-\s*[A-Za-z])+\b")
+_SPELLED_SPACE_RE = re.compile(r"\bspace\b", re.IGNORECASE)
 
 _AFFIRM_RE = re.compile(
     r"\b(yes|yeah|yep|yup|sure|ok|okay|please|still want|book it|that works|sounds good|go ahead)\b",
@@ -269,50 +291,165 @@ def assistant_asked_for_name(text: str | None) -> bool:
     return bool(_ASKED_FOR_NAME_RE.search(text or ""))
 
 
+def reconstruct_spelled_name(text: str) -> str:
+    """Turn letter-spelling asides into name tokens: 'Q-A Morning' -> 'QA Morning'."""
+    raw = " ".join((text or "").split())
+    if not raw:
+        return ""
+    raw = _AS_IN_RE.sub(r"\1", raw)
+
+    def _join_hyphen_letters(match: re.Match[str]) -> str:
+        parts = [p for p in re.split(r"\s*-\s*", match.group(0)) if p]
+        if parts and all(len(p) == 1 and p.isalpha() for p in parts):
+            return "".join(parts)
+        return match.group(0)
+
+    raw = _HYPHEN_LETTERS_RE.sub(_join_hyphen_letters, raw)
+    raw = _SPELLED_SPACE_RE.sub(" ", raw)
+    nato_bits: list[str] = []
+    rebuilt: list[str] = []
+    for word in raw.split():
+        key = re.sub(r"[^A-Za-z\-]", "", word).lower()
+        letter = _NATO_ALPHABET.get(key)
+        if letter:
+            nato_bits.append(letter)
+            continue
+        if nato_bits:
+            rebuilt.append("".join(nato_bits))
+            nato_bits = []
+        rebuilt.append(word)
+    if nato_bits:
+        rebuilt.append("".join(nato_bits))
+    joined: list[str] = []
+    letter_run: list[str] = []
+    for word in rebuilt:
+        token = re.sub(r"[^A-Za-z]", "", word)
+        if len(token) == 1 and token.isalpha():
+            letter_run.append(token.upper())
+            continue
+        if letter_run:
+            joined.append("".join(letter_run))
+            letter_run = []
+        joined.append(word)
+    if letter_run:
+        joined.append("".join(letter_run))
+    return " ".join(joined)
+
+
 def extract_caller_name(text: str, *, awaiting_name: bool = False) -> Optional[str]:
     raw = " ".join((text or "").split()).strip(" .,!?")
     if not raw:
         return None
-    my_name = _MY_NAME_RE.search(raw)
-    if my_name:
-        return _clean_person_name(my_name.group(1))
-    this_is = _THIS_IS_NAME_RE.search(raw)
-    if this_is:
-        return _clean_person_name(this_is.group(1))
-    if awaiting_name:
-        self_id = _AWAITING_SELF_ID_RE.search(raw)
-        if self_id:
-            named = _clean_person_name(self_id.group(1))
+    spelled = reconstruct_spelled_name(raw)
+    # Explicit self-introductions always win over later spelling asides or heuristics.
+    for source in (raw, spelled):
+        my_name = _MY_NAME_RE.search(source)
+        if my_name:
+            named = _clean_person_name(my_name.group(1), allow_skip=True)
             if named:
                 return named
-        return _clean_person_name(raw)
+        this_is = _THIS_IS_NAME_RE.search(source)
+        if this_is:
+            named = _clean_person_name(this_is.group(1), allow_skip=True)
+            if named:
+                return named
+    if awaiting_name:
+        for source in (raw, spelled):
+            self_id = _AWAITING_SELF_ID_RE.search(source)
+            if self_id:
+                named = _clean_person_name(self_id.group(1), allow_skip=True)
+                if named:
+                    return named
+        return _clean_person_name(spelled or raw, allow_skip=True)
     # Opening / mid-call: do not infer from "I'm calling to..." or similar.
     return None
 
 
+def guess_caller_name(text: str) -> Optional[str]:
+    """Best-effort name after failed strict capture; never keep filler words."""
+    named = extract_caller_name(text, awaiting_name=True)
+    if named:
+        return named
+    return _clean_person_name(reconstruct_spelled_name(text or ""), allow_skip=True)
+
+
+def note_name_question_asked(session: dict[str, Any] | None) -> None:
+    if not isinstance(session, dict):
+        return
+    session["name_ask_count"] = int(session.get("name_ask_count") or 0) + 1
+    session["awaiting_caller_name"] = True
+
+
+def capture_name_or_reask(user_text: str, session: dict[str, Any]) -> tuple[Optional[str], Optional[str]]:
+    """Accept an explicit name, re-ask once, then keep the best guess or 'Caller'."""
+    named = extract_caller_name(user_text or "", awaiting_name=True)
+    if named:
+        session["caller_name"] = named
+        session["awaiting_caller_name"] = False
+        return named, None
+    if not session.get("name_ask_count"):
+        session["name_ask_count"] = 1
+    fails = int(session.get("name_fail_count") or 0) + 1
+    session["name_fail_count"] = fails
+    asks = int(session.get("name_ask_count") or 1)
+    if fails >= MAX_NAME_QUESTION_ASKS or asks >= MAX_NAME_QUESTION_ASKS:
+        guess = guess_caller_name(user_text or "") or "Caller"
+        session["caller_name"] = guess
+        session["awaiting_caller_name"] = False
+        return guess, None
+    note_name_question_asked(session)
+    return None, ask_caller_name_reply()
+
+
 def _title_name_token(token: str) -> str:
-    if token.lower() == "qa":
+    letters = re.sub(r"[^A-Za-z]", "", token)
+    if letters.lower() == "qa":
         return "QA"
+    if letters.isupper() and 1 < len(letters) <= 3:
+        return letters.upper()
+    if "-" in token:
+        return "-".join(_title_name_token(part) for part in token.split("-") if part)
     return token[:1].upper() + token[1:].lower()
 
 
-def _clean_person_name(value: str) -> Optional[str]:
-    words = [w for w in re.split(r"\s+", (value or "").strip(" .,!?")) if w]
-    if not words or len(words) > 3:
+def _clean_person_name(value: str, *, allow_skip: bool = False) -> Optional[str]:
+    reconstructed = reconstruct_spelled_name(value)
+    first_clause = re.split(r"[.!?]", reconstructed or "", maxsplit=1)[0]
+    words = [w for w in re.split(r"\s+", first_clause.strip(" .,!?")) if w]
+    if not words:
+        words = [w for w in re.split(r"\s+", (reconstructed or "").strip(" .,!?")) if w]
+    if not words:
         return None
     cleaned: list[str] = []
     for word in words:
         token = re.sub(r"[^A-Za-z'\-]", "", word)
-        if not token or not _NAME_TOKEN_RE.match(token):
+        if not token:
+            if allow_skip:
+                continue
             return None
-        lower = token.lower()
-        if lower in _NAME_STOPWORDS:
+        compact = token.replace("-", "")
+        if not compact or not _NAME_TOKEN_RE.match(compact):
+            if allow_skip:
+                continue
             return None
-        if _GERUND_RE.match(token) and lower not in {"qing"}:
+        lower = compact.lower()
+        if lower in _NAME_FILLERS or lower in _NAME_STOPWORDS or lower in _NON_NAME_GERUNDS:
+            if allow_skip:
+                continue
             return None
-        cleaned.append(_title_name_token(token))
+        titled = _title_name_token(compact if "-" not in token else token)
+        if cleaned and cleaned[-1].lower() == titled.lower():
+            continue
+        cleaned.append(titled)
+        if len(cleaned) >= _MAX_NAME_TOKENS:
+            break
     if not cleaned:
         return None
+    # Drop a repeated trailing spelling of the same name: "QA Morning QA Morning".
+    if len(cleaned) >= 2 and len(cleaned) % 2 == 0:
+        half = len(cleaned) // 2
+        if [t.lower() for t in cleaned[:half]] == [t.lower() for t in cleaned[half:]]:
+            cleaned = cleaned[:half]
     return " ".join(cleaned)
 
 

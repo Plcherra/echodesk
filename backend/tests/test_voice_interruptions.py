@@ -12,7 +12,7 @@ from voice_presets import ResolvedTtsVoice
 
 @pytest.mark.asyncio
 async def test_tts_chunk_send_stops_after_interruption(monkeypatch) -> None:
-    async def fake_synthesize(text: str, voice: ResolvedTtsVoice, *, use_backup_voice: bool = False) -> bytes:
+    async def fake_synthesize(text: str, voice: ResolvedTtsVoice) -> bytes:
         return b"x" * 3000
 
     monkeypatch.setattr(settings, "tts_mulaw_chunk_bytes", 1000)

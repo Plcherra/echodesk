@@ -171,6 +171,7 @@ async def handle_voice_stream_connection(ws: WebSocket) -> None:
             if call_sid and active_by_call_sid.get(call_sid) != ws:
                 return
 
+            walk_in_policy = None
             if isinstance(prompt_data, ReceptionistPrompt):
                 prompt = prompt_data.prompt
                 greeting = prompt_data.greeting
@@ -180,6 +181,7 @@ async def handle_voice_stream_connection(ws: WebSocket) -> None:
                 assistant_identity = prompt_data.assistant_identity
                 voice_clone_id = prompt_data.voice_clone_id
                 pocket_voice_path = prompt_data.pocket_voice_path
+                walk_in_policy = prompt_data.walk_in_policy
             elif len(prompt_data) >= 6:
                 prompt, greeting, cached_voice_id, voice_preset_key, greeting_source, assistant_identity = prompt_data[:6]
                 voice_clone_id = None
@@ -215,6 +217,8 @@ async def handle_voice_stream_connection(ws: WebSocket) -> None:
                 "resolved_tts_voice": resolved_tts_voice,
                 "receptionist_id": receptionist_id,
             }
+            if isinstance(walk_in_policy, str) and walk_in_policy.strip():
+                config["walk_in_policy"] = walk_in_policy.strip()
             if caller_phone:
                 config["caller_phone"] = caller_phone
             if call_sid:
