@@ -1,3 +1,4 @@
+import demoRecordingUrl from "../assets/demo-recording.wav";
 import { defaultHours, type CallDetail, type CallSummary, type Profile, type Receptionist } from "./types";
 
 export const DEMO_PROFILE: Profile = {
@@ -60,7 +61,7 @@ const CALLS: CallDetail[] = [
       "Caller: 2:30 is perfect.",
       "Ava: You're booked for Thursday at 2:30 with Jordan. I'll text a confirmation to this number.",
     ].join("\n"),
-    recordingUrl: "/demo-recording.wav",
+    recordingUrl: demoRecordingUrl,
   },
   {
     id: "call-2036",
@@ -76,7 +77,7 @@ const CALLS: CallDetail[] = [
       "Caller: Can you tell Jordan I need to move Friday's color to next week?",
       "Ava: I'll pass that along and have the studio text you with the new time.",
     ].join("\n"),
-    recordingUrl: "/demo-recording.wav",
+    recordingUrl: demoRecordingUrl,
   },
 ];
 
