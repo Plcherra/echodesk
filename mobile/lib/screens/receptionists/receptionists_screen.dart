@@ -1,8 +1,10 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../config/purchases.dart';
 import '../../models/receptionist.dart';
@@ -101,8 +103,9 @@ class _ReceptionistsScreenState extends State<ReceptionistsScreen> {
     }
   }
 
-  void _showOutboundCallSheet(BuildContext context, Receptionist r) {
-    final controller = TextEditingController();
+  void _showCallAssistantSheet(BuildContext context, Receptionist r) {
+    final phone = r.displayPhone.trim();
+    final hasNumber = hasAssistantNumber(phone);
     showModalBottomSheet(
       context: context,
       builder: (ctx) => Padding(
@@ -112,79 +115,61 @@ class _ReceptionistsScreenState extends State<ReceptionistsScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'Call from ${r.name}',
+              'Call ${r.name}',
               style: Theme.of(context).textTheme.titleMedium,
             ),
             const SizedBox(height: 4),
             Text(
-              outboundCallerCopy(
-                receptionistName: r.name,
-                phone: r.displayPhone,
-              ),
+              'Call this number to talk to ${r.name}.',
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
             ),
             const SizedBox(height: 16),
-            TextField(
-              controller: controller,
-              keyboardType: TextInputType.phone,
-              decoration: const InputDecoration(
-                labelText: 'Phone number',
-                hintText: '+15551234567',
-                border: OutlineInputBorder(),
+            if (hasNumber)
+              SelectableText(
+                phone,
+                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+              )
+            else
+              Text(
+                'No number assigned yet.',
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
               ),
-            ),
             const SizedBox(height: 16),
             FilledButton.icon(
-              onPressed: () async {
-                final to = controller.text.trim();
-                if (to.isEmpty) return;
-                Navigator.of(ctx).pop();
-                try {
-                  final res = await ApiClient.post(
-                    '/api/telnyx/outbound',
-                    body: {'receptionist_id': r.id, 'to': to},
-                  );
-                  if (res.statusCode >= 200 && res.statusCode < 300) {
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text(AppStrings.callInitiated)),
+              onPressed: hasNumber
+                  ? () async {
+                      Navigator.of(ctx).pop();
+                      await launchUrl(
+                        Uri.parse('tel:${assistantNumberE164(phone)}'),
+                        mode: LaunchMode.externalApplication,
                       );
                     }
-                  } else {
-                    final err = _parseError(res.body);
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text(err)),
-                      );
-                    }
-                  }
-                } catch (_) {
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                          content: Text(AppStrings.couldNotStartCall)),
-                    );
-                  }
-                }
-              },
+                  : null,
               icon: const Icon(Icons.phone),
-              label: const Text('Place Call'),
+              label: const Text('Call'),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton(
+              onPressed: hasNumber
+                  ? () {
+                      Clipboard.setData(ClipboardData(text: phone));
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Number copied')),
+                      );
+                    }
+                  : null,
+              child: const Text('Copy number'),
             ),
           ],
         ),
       ),
     );
-  }
-
-  String _parseError(String body) {
-    try {
-      if (body.isEmpty) return 'Request failed';
-      final m = jsonDecode(body) as Map<String, dynamic>?;
-      if (m != null && m['error'] != null) return m['error'].toString();
-    } catch (_) {}
-    return body;
   }
 
   Future<void> _navigateToCreate() async {
@@ -253,7 +238,7 @@ class _ReceptionistsScreenState extends State<ReceptionistsScreen> {
                                 ),
                               ],
                               Text(
-                                'Tap the phone icon or long-press a row to place an outbound call.',
+                                'Tap the phone icon or long-press a row to call the assistant.',
                                 style: Theme.of(context)
                                     .textTheme
                                     .bodySmall
@@ -503,9 +488,9 @@ class _ReceptionistsScreenState extends State<ReceptionistsScreen> {
           children: [
             IconButton(
               icon: const Icon(Icons.phone_outlined, size: 20),
-              tooltip: 'Place outbound call',
+              tooltip: 'Call ${r.name}',
               visualDensity: VisualDensity.compact,
-              onPressed: () => _showOutboundCallSheet(context, r),
+              onPressed: () => _showCallAssistantSheet(context, r),
             ),
             const Icon(
               Icons.chevron_right,
@@ -515,7 +500,7 @@ class _ReceptionistsScreenState extends State<ReceptionistsScreen> {
           ],
         ),
         onTap: () => context.push('/receptionists/${r.id}'),
-        onLongPress: () => _showOutboundCallSheet(context, r),
+        onLongPress: () => _showCallAssistantSheet(context, r),
       ),
     );
   }

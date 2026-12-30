@@ -58,30 +58,22 @@ String truncateTranscriptPreview(String? text, {int maxLength = 80}) {
   return '${t.substring(0, maxLength).trim()}…';
 }
 
-/// Format an assistant number for copy, e.g. "+1 (617) 613-7764".
-String formatAssistantNumber(String? raw) {
-  if (raw == null) return '';
-  final trimmed = raw.trim();
-  if (trimmed.isEmpty || trimmed == '—') return '';
-  final digits = trimmed.replaceAll(RegExp(r'\D'), '');
-  if (digits.length == 11 && digits.startsWith('1')) {
-    return '+1 (${digits.substring(1, 4)}) ${digits.substring(4, 7)}-${digits.substring(7)}';
-  }
-  if (digits.length == 10) {
-    return '+1 (${digits.substring(0, 3)}) ${digits.substring(3, 6)}-${digits.substring(6)}';
-  }
-  return trimmed;
+/// True when a receptionist has a callable assistant number.
+bool hasAssistantNumber(String? raw) {
+  final trimmed = (raw ?? '').trim();
+  return trimmed.isNotEmpty && trimmed != '—';
 }
 
-/// Outbound-call sheet subtitle: the receptionist calls from its own number.
-String outboundCallerCopy({required String receptionistName, String? phone}) {
-  final name =
-      receptionistName.trim().isEmpty ? 'This assistant' : receptionistName.trim();
-  final formatted = formatAssistantNumber(phone);
-  if (formatted.isEmpty) {
-    return '$name will call from their assigned number.';
-  }
-  return '$name will call from $formatted.';
+/// E.164 form for a `tel:` link, e.g. "+16176137764".
+String assistantNumberE164(String? raw) {
+  if (!hasAssistantNumber(raw)) return '';
+  final trimmed = raw!.trim();
+  final digits = trimmed.replaceAll(RegExp(r'\D'), '');
+  if (digits.isEmpty) return trimmed;
+  if (trimmed.startsWith('+')) return '+$digits';
+  if (digits.length == 10) return '+1$digits';
+  if (digits.length == 11 && digits.startsWith('1')) return '+$digits';
+  return '+$digits';
 }
 
 /// Format E.164 phone for display (e.g. "+1 (555) 123-4567" or last 4 digits masked).
