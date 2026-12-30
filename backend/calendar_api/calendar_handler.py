@@ -13,6 +13,11 @@ from config import settings
 from google_oauth_scopes import SCOPES
 from supabase_client import create_service_role_client
 from calendar_api._parsing import parse_datetime_range
+from calendar_api._booking import (
+    _resolve_service_for_booking,
+    apply_resolved_service_duration,
+    mentioned_configured_services,
+)
 from scheduling import check_availability, create_booking, reschedule_booking
 
 logger = logging.getLogger(__name__)
@@ -229,6 +234,10 @@ def handle_calendar_request_sync(body: dict) -> dict:
             guard_err = _check_service_first_guard(supabase, receptionist_id, params)
             if guard_err:
                 return guard_err
+            multi_err = _reject_multiple_services(supabase, receptionist_id, params)
+            if multi_err:
+                return multi_err
+            _apply_service_duration_from_params(supabase, receptionist_id, params)
             closed = _load_closed_dates(supabase, receptionist_id)
             return _handle_check_availability(
                 service,
@@ -238,6 +247,14 @@ def handle_calendar_request_sync(body: dict) -> dict:
                 closed_dates=closed,
             )
         if action == "create_appointment":
+            if _service_required(supabase, receptionist_id):
+                guard_err = _check_service_first_guard(supabase, receptionist_id, params)
+                if guard_err:
+                    return guard_err
+            multi_err = _reject_multiple_services(supabase, receptionist_id, params)
+            if multi_err:
+                return multi_err
+            _apply_service_duration_from_params(supabase, receptionist_id, params)
             closed = _load_closed_dates(supabase, receptionist_id)
             return _handle_create_appointment(
                 service,
@@ -267,31 +284,105 @@ async def handle_calendar_request(body: dict) -> dict:
     return await asyncio.to_thread(handle_calendar_request_sync, body)
 
 
+def _load_receptionist_services(supabase, receptionist_id: str) -> list[dict]:
+    try:
+        svc_res = (
+            supabase.table("services")
+            .select("id, name, duration_minutes, price_cents")
+            .eq("receptionist_id", receptionist_id)
+            .execute()
+        )
+        return list(svc_res.data or [])
+    except Exception:
+        try:
+            svc_res = supabase.table("services").select("id").eq("receptionist_id", receptionist_id).execute()
+            return list(svc_res.data or [])
+        except Exception:
+            return []
+
+
+def _service_required(supabase, receptionist_id: str) -> bool:
+    try:
+        from business_profile import service_required_for_receptionist
+
+        return service_required_for_receptionist(supabase, receptionist_id)
+    except Exception:
+        return False
+
+
+def _apply_service_duration_from_params(supabase, receptionist_id: str, params: dict) -> None:
+    resolved = _resolve_service_for_booking(
+        supabase=supabase,
+        receptionist_id=receptionist_id,
+        service_id=params.get("service_id"),
+        service_name=(params.get("service_name") or "").strip() or None,
+    )
+    apply_resolved_service_duration(params, resolved)
+    try:
+        duration = int(params.get("duration_minutes") or 0)
+    except (TypeError, ValueError):
+        duration = 0
+    if duration > 0:
+        return
+    try:
+        from business_profile import default_appointment_minutes_for_receptionist
+
+        params["duration_minutes"] = default_appointment_minutes_for_receptionist(
+            supabase, receptionist_id
+        )
+    except Exception:
+        params["duration_minutes"] = DEFAULT_SLOT_MINUTES
+
+
+def _reject_multiple_services(supabase, receptionist_id: str, params: dict) -> dict | None:
+    service_name = (params.get("service_name") or "").strip()
+    if not service_name:
+        return None
+    services = _load_receptionist_services(supabase, receptionist_id)
+    mentioned = mentioned_configured_services(service_name, services)
+    if len(mentioned) > 1:
+        names = ", ".join((s.get("name") or "").strip() for s in mentioned if s.get("name"))
+        return {
+            "success": False,
+            "error": "one_service_required",
+            "message": f"I can book one service at a time. Which one should I schedule: {names}?",
+        }
+    return None
+
+
 def _check_service_first_guard(supabase, receptionist_id: str, params: dict) -> dict | None:
     """If services exist and caller has not selected service or confirmed generic, return error dict; else None."""
-    svc_res = supabase.table("services").select("id").eq("receptionist_id", receptionist_id).execute()
-    services_count = len(svc_res.data or [])
+    services = _load_receptionist_services(supabase, receptionist_id)
+    services_count = len(services)
     has_service = bool(
-        (params.get("service_id") or "").strip() or (params.get("service_name") or "").strip()
+        (str(params.get("service_id") or "").strip()) or (str(params.get("service_name") or "").strip())
     )
     generic_confirmed = params.get("generic_appointment_requested") is True
-    if services_count > 0 and not has_service and not generic_confirmed:
+    required = _service_required(supabase, receptionist_id)
+    if services_count > 0 and not has_service and (required or not generic_confirmed):
         logger.info(
-            "[CAL_BOOK] service_first_guard services_count=%d has_service=%s generic_confirmed=%s action=blocked",
+            "[CAL_BOOK] service_first_guard services_count=%d has_service=%s generic_confirmed=%s required=%s action=blocked",
             services_count,
             has_service,
             generic_confirmed,
+            required,
+        )
+        message = (
+            "Sure — which service would you like to book?"
+            if required
+            else "Sure — what would you like to book? Are you looking for one of our services, or a general appointment?"
         )
         return {
             "success": False,
             "error": "service_selection_required",
-            "message": "Sure — what would you like to book? Are you looking for one of our services, or a general appointment?",
+            "message": message,
         }
     logger.info(
-        "[CAL_BOOK] service_first_guard services_count=%d has_service=%s generic_confirmed=%s action=proceed",
+        "[CAL_BOOK] service_first_guard services_count=%d has_service=%s generic_confirmed=%s required=%s action=proceed",
         services_count,
         has_service,
         generic_confirmed,
+        required,
     )
     return None
 

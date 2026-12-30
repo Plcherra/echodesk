@@ -31,7 +31,11 @@ async def create_business(request: Request):
         body = await request.json()
     except Exception:
         body = {}
-    name = (body.get("name") or "").strip() or None
+    from business_profile import validate_business_name
+
+    name, name_error = validate_business_name(body.get("name"))
+    if name_error:
+        return JSONResponse({"error": name_error}, status_code=400)
 
     now = datetime.utcnow().isoformat() + "Z"
     ins = (

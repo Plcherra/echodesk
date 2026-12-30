@@ -1,9 +1,12 @@
 import { FormEvent, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { BusinessBookingFields } from "../components/BusinessBookingFields";
+import { ServicesEditor } from "../components/ServicesEditor";
 import { Banner, ErrorText, LegalLinks } from "../components/ui";
 import { useAuth } from "../lib/auth";
 import { useData } from "../lib/data";
 import { isAppleBilled, PUBLIC_PLANS } from "../lib/plans";
+import type { WalkInPolicy } from "../lib/types";
 
 export function SettingsPage() {
   const data = useData();
@@ -13,15 +16,36 @@ export function SettingsPage() {
   const prefix = data.demo ? "/demo" : "";
   const [name, setName] = useState("");
   const [address, setAddress] = useState("");
+  const [walkInPolicy, setWalkInPolicy] = useState<WalkInPolicy>("");
+  const [walkInNote, setWalkInNote] = useState("");
+  const [serviceRequired, setServiceRequired] = useState(false);
+  const [defaultMinutes, setDefaultMinutes] = useState(30);
+  const [receptionistId, setReceptionistId] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (dirty || data.loading || !profile) return;
-    setName(profile.businessName);
-    setAddress(profile.businessAddress);
-  }, [data.loading, profile, dirty]);
+    data
+      .loadBusiness()
+      .then((business) => {
+        setName(business.businessName || profile.businessName);
+        setAddress(business.businessAddress || profile.businessAddress);
+        setWalkInPolicy(business.walkInPolicy);
+        setWalkInNote(business.walkInNote);
+        setServiceRequired(business.serviceRequired);
+        setDefaultMinutes(business.defaultAppointmentMinutes || 30);
+      })
+      .catch(() => {
+        setName(profile.businessName);
+        setAddress(profile.businessAddress);
+      });
+    data
+      .listReceptionists()
+      .then((rows) => setReceptionistId(rows[0]?.id ?? null))
+      .catch(() => setReceptionistId(null));
+  }, [data, data.loading, profile, dirty]);
 
   const apple = isAppleBilled(profile?.billingSource);
   const plan = PUBLIC_PLANS.find((item) => item.id === profile?.planId);
@@ -32,7 +56,13 @@ export function SettingsPage() {
     setError(null);
     setMessage(null);
     try {
-      await data.saveBusiness(name.trim(), address.trim());
+      if (!name.trim()) throw new Error("Business name is required.");
+      await data.saveBusiness(name.trim(), address.trim(), {
+        walkInPolicy,
+        walkInNote,
+        serviceRequired,
+        defaultAppointmentMinutes: defaultMinutes,
+      });
       setMessage("Business details saved.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save.");
@@ -97,6 +127,7 @@ export function SettingsPage() {
           <span>Business name</span>
           <input
             value={name}
+            required
             disabled={data.loading}
             onChange={(event) => {
               setDirty(true);
@@ -115,10 +146,34 @@ export function SettingsPage() {
             }}
           />
         </label>
+        <BusinessBookingFields
+          walkInPolicy={walkInPolicy}
+          walkInNote={walkInNote}
+          serviceRequired={serviceRequired}
+          defaultAppointmentMinutes={defaultMinutes}
+          disabled={data.loading}
+          onWalkInPolicy={(value) => {
+            setDirty(true);
+            setWalkInPolicy(value);
+          }}
+          onWalkInNote={(value) => {
+            setDirty(true);
+            setWalkInNote(value);
+          }}
+          onServiceRequired={(value) => {
+            setDirty(true);
+            setServiceRequired(value);
+          }}
+          onDefaultAppointmentMinutes={(value) => {
+            setDirty(true);
+            setDefaultMinutes(value);
+          }}
+        />
         <button className="btn" type="submit" disabled={busy || data.loading}>
           Save business
         </button>
       </form>
+      {receptionistId ? <ServicesEditor receptionistId={receptionistId} /> : null}
       <section className="card stack">
         <h2>Billing</h2>
         <p className="lede">

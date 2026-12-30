@@ -257,6 +257,23 @@ def make_calendar_tool_exec(
                             offered_slots_state["resolved_date"] = slot_dt.date().isoformat()
                             offered_slots_state["spoken_date"] = spoken_weekday_date(slot_dt)
                         offered_slots_state["last_availability_result"] = result
+                        service_name = (normalized.get("service_name") or "").strip()
+                        if service_name:
+                            offered_slots_state["selected_service_name"] = service_name
+                            if normalized.get("service_id"):
+                                offered_slots_state["selected_service_id"] = normalized.get("service_id")
+                            duration = parsed.get("slot_duration_minutes") or normalized.get("duration_minutes")
+                            if duration:
+                                offered_slots_state["selected_service_duration"] = duration
+                            vs = config.get("voice_session")
+                            if isinstance(vs, dict):
+                                vs["selected_service_name"] = service_name
+                                if duration:
+                                    vs["selected_service_duration"] = duration
+                        elif normalized.get("generic_appointment_requested") is True:
+                            offered_slots_state.pop("selected_service_name", None)
+                            offered_slots_state.pop("selected_service_id", None)
+                            offered_slots_state.pop("selected_service_duration", None)
                 except (json.JSONDecodeError, TypeError):
                     pass
             if name == "create_appointment" and result:
@@ -289,6 +306,11 @@ def make_calendar_tool_exec(
                             start_iso = booking_start_from_result(parsed) or (normalized.get("start_time") or "")
                             if start_iso:
                                 vs["booked_start"] = start_iso
+                            service_name = (parsed.get("service_name") or normalized.get("service_name") or "").strip()
+                            if service_name:
+                                vs["booked_service_name"] = service_name
+                            if parsed.get("price_cents") is not None:
+                                vs["booked_price_cents"] = parsed.get("price_cents")
                 except (json.JSONDecodeError, TypeError):
                     pass
             tool_cache[key] = result

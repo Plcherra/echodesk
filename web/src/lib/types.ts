@@ -64,10 +64,30 @@ export type OnboardingStatus = {
   hasCalendar: boolean;
   hasReceptionist: boolean;
   hasBusinessPhoneNumber: boolean;
+  hasBusinessName: boolean;
+  businessName: string | null;
   phoneNumber: string | null;
   currentStep: string;
   receptionistId: string | null;
   onboardingCompletedAt: string | null;
+};
+
+export type WalkInPolicy = "yes" | "no" | "sometimes" | "";
+
+export type BusinessSettings = {
+  businessName: string;
+  businessAddress: string;
+  walkInPolicy: WalkInPolicy;
+  walkInNote: string;
+  serviceRequired: boolean;
+  defaultAppointmentMinutes: number;
+};
+
+export type ServiceItem = {
+  id: string;
+  name: string;
+  durationMinutes: number;
+  priceCents: number | null;
 };
 
 export type CalendarOption = { id: string; summary: string; primary: boolean };

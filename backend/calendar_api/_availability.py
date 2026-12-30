@@ -4,7 +4,11 @@ import logging
 from datetime import date, datetime, timedelta
 from typing import Any, Optional
 
-from scheduling.bookable_hours import apply_bookable_window_to_range, slot_within_bookable_hours
+from scheduling.bookable_hours import (
+    appointment_fits_bookable_hours,
+    apply_bookable_window_to_range,
+    slot_within_bookable_hours,
+)
 from ._parsing import (
     get_free_slots,
     parse_datetime_range,
@@ -159,6 +163,17 @@ def handle_check_availability(
         time_max=range_data["timeMax"],
         slot_minutes=duration_minutes,
     )
+    if bookable_hours is not None:
+        free_slots = [
+            slot
+            for slot in free_slots
+            if appointment_fits_bookable_hours(
+                slot,
+                duration_minutes,
+                bookable_hours,
+                closed_dates=closed_dates,
+            )
+        ]
 
     requested_slot_start = None
     requested_slot_end = None
@@ -196,16 +211,18 @@ def handle_check_availability(
             slot_end = slot_start + timedelta(minutes=duration_minutes)
             requested_slot_start = to_rfc3339(slot_start, timezone)
             requested_slot_end = to_rfc3339(slot_end, timezone)
-            if outside_hours or not slot_within_bookable_hours(
+            if outside_hours or not appointment_fits_bookable_hours(
                 requested_slot_start,
+                duration_minutes,
                 bookable_hours,
                 closed_dates=closed_dates,
             ):
                 slot_available = False
                 outside_hours = True
                 logger.info(
-                    "[CAL_DATE] exact_slot_outside_bookable_hours slot_start=%s",
+                    "[CAL_DATE] exact_slot_outside_bookable_hours slot_start=%s duration_minutes=%s",
                     requested_slot_start,
+                    duration_minutes,
                 )
             else:
                 logger.info(

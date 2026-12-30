@@ -36,6 +36,7 @@ from voice.pipeline_constants import (
     voice_debounce_ms,
 )
 from voice.business_faq import deterministic_business_info_reply
+from voice.service_info import answer_service_info_question
 from voice.pipeline_templates import (
     deterministic_farewell_reply,
     deterministic_post_booking_reply,
@@ -633,6 +634,8 @@ async def run_voice_pipeline(
                     reply = reply or booking_confirmation_reply(
                         start=vs_early.get("booked_start"),
                         caller_name=captured_name,
+                        service_name=vs_early.get("booked_service_name"),
+                        price_cents=vs_early.get("booked_price_cents"),
                     )
                     if vs_early.get("booking_completed") or (reply or "").lower().startswith("you're all set"):
                         mark_booking_recap_spoken(vs_early)
@@ -791,6 +794,36 @@ async def run_voice_pipeline(
                     )
 
             vs = config.get("voice_session") or {}
+            services = config.get("services") if isinstance(config.get("services"), list) else []
+            if not services and config.get("receptionist_id"):
+                try:
+                    sb = create_service_role_client()
+                    services = (
+                        sb.table("services")
+                        .select("id, name, duration_minutes, price_cents")
+                        .eq("receptionist_id", config.get("receptionist_id"))
+                        .execute()
+                        .data
+                        or []
+                    )
+                    config["services"] = services
+                except Exception:
+                    services = []
+            service_reply = answer_service_info_question(user_text or "", services)
+            if service_reply:
+                history.append({"role": "user", "content": user_text})
+                history.append({"role": "assistant", "content": service_reply})
+                _record_spoken("user", user_text)
+                _record_spoken("assistant", service_reply)
+                await generate_and_send_tts(
+                    service_reply,
+                    config,
+                    on_audio,
+                    on_error,
+                    _tts_failure_logged=tts_failure_logged,
+                    trace_label="service_info",
+                )
+                return
             faq_reply = deterministic_business_info_reply(user_text or "", config)
             if faq_reply:
                 history.append({"role": "user", "content": user_text})
@@ -833,9 +866,11 @@ async def run_voice_pipeline(
                 )
                 return
 
+            services = config.get("services") if isinstance(config.get("services"), list) else services
             deterministic = resolve_deterministic_turn(
                 user_text,
                 offered_slots_state=offered_slots_state,
+                services=services,
                 use_calendar=use_calendar,
                 slot_pre_attempted=slot_pre_attempted,
                 last_slot_resolution=last_slot_resolution,
@@ -1006,6 +1041,8 @@ async def run_voice_pipeline(
                     start=vs_after.get("booked_start"),
                     caller_name=vs_after.get("caller_name"),
                     sms_line=truth_aware_sms_line(vs_after).strip(),
+                    service_name=vs_after.get("booked_service_name"),
+                    price_cents=vs_after.get("booked_price_cents"),
                 )
                 mark_booking_recap_spoken(vs_after)
             elif vs_after.get("just_booked"):

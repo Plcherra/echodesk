@@ -460,11 +460,26 @@ def appointment_summary_for_name(name: str | None) -> str:
     return f"Appointment – {cleaned}"
 
 
+def format_price_cents(price_cents: Any) -> str | None:
+    try:
+        cents = int(price_cents)
+    except (TypeError, ValueError):
+        return None
+    if cents <= 0:
+        return None
+    dollars = cents / 100
+    if cents % 100 == 0:
+        return f"${int(dollars)}"
+    return f"${dollars:.2f}"
+
+
 def booking_confirmation_reply(
     *,
     start: str | None,
     caller_name: str | None = None,
     sms_line: str = "",
+    service_name: str | None = None,
+    price_cents: Any = None,
 ) -> str:
     when = spoken_slot_datetime(start)
     name = (caller_name or "").strip()
@@ -476,6 +491,12 @@ def booking_confirmation_reply(
         base = f"You're all set, {name}."
     else:
         base = "You're all set."
+    service = (service_name or "").strip()
+    price = format_price_cents(price_cents)
+    if service and price:
+        base = f"{base} That's {service} for {price}."
+    elif service:
+        base = f"{base} That's {service}."
     extra = (sms_line or "").strip()
     if extra:
         return f"{base} {extra}"

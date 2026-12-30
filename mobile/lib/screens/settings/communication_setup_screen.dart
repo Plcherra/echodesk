@@ -137,7 +137,7 @@ class _CommunicationSetupScreenState extends State<CommunicationSetupScreen> {
   /// Business line is the visual hero; assistant is secondary context.
   Widget _businessLineHero(BuildContext context, Map<String, dynamic> s) {
     final scheme = Theme.of(context).colorScheme;
-    final bizName = s['business_name']?.toString();
+    final bizName = s['business_name']?.toString().trim();
     final isDefault = s['is_default_business'] == true;
     final e164 = (s['phone_number_e164']?.toString() ?? '').trim();
     final rawVoice = s['voice_status']?.toString() ?? '—';

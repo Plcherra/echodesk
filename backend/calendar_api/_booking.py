@@ -5,7 +5,7 @@ import re
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from scheduling.bookable_hours import slot_within_bookable_hours
+from scheduling.bookable_hours import appointment_fits_bookable_hours
 from ._parsing import get_free_slots, parse_iso_datetime_or_natural, to_rfc3339
 from telnyx import sms as telnyx_sms
 from telnyx.sms_customer_identity import apply_sms_template_vars, fetch_customer_sms_display_name
@@ -232,6 +232,49 @@ def _resolve_followup_for_booking(
     }
 
 
+def mentioned_configured_services(service_name: str | None, services: list[dict]) -> list[dict]:
+    """Return configured services whose names appear in the caller's request."""
+    incoming = _normalize_service_name(service_name)
+    if not incoming or not services:
+        return []
+    hits: list[dict] = []
+    for svc in services:
+        stored = _normalize_service_name(svc.get("name") if isinstance(svc, dict) else None)
+        if stored and stored in incoming:
+            hits.append(svc)
+    # Prefer longer names so "haircut" inside "kids haircut" does not double-count.
+    hits.sort(key=lambda s: len(_normalize_service_name(s.get("name"))), reverse=True)
+    unique: list[dict] = []
+    covered = incoming
+    for svc in hits:
+        stored = _normalize_service_name(svc.get("name"))
+        if stored and stored in covered:
+            unique.append(svc)
+            covered = covered.replace(stored, " ")
+    return unique
+
+
+def apply_resolved_service_duration(params: dict, resolved_service: dict | None) -> dict:
+    """Use the stored service duration for availability and booking."""
+    if not isinstance(resolved_service, dict):
+        return params
+    try:
+        duration = int(resolved_service.get("duration_minutes") or 0)
+    except (TypeError, ValueError):
+        duration = 0
+    from business_profile import service_duration_minutes
+
+    duration = service_duration_minutes(resolved_service.get("duration_minutes"), fallback=0)
+    if duration > 0:
+        params["duration_minutes"] = duration
+    if resolved_service.get("id"):
+        params["service_id"] = resolved_service.get("id")
+    name = (resolved_service.get("name") or "").strip()
+    if name:
+        params["service_name"] = name
+    return params
+
+
 def _resolve_service_for_booking(
     *,
     supabase,
@@ -451,14 +494,13 @@ def handle_create_appointment(
         service_name = (resolved_service.get("name") or service_name or "").strip() or service_name
 
         # Prefer stored price when set (do not invent).
-        svc_price = resolved_service.get("price_cents")
-        if svc_price is not None:
-            try:
-                svc_price_i = int(svc_price)
-            except (TypeError, ValueError):
-                svc_price_i = None
-            if svc_price_i is not None and svc_price_i > 0:
-                price_cents = svc_price_i
+        from business_profile import service_price_cents
+
+        svc_price_i = service_price_cents(resolved_service.get("price_cents"))
+        if svc_price_i is not None:
+            price_cents = svc_price_i
+        else:
+            price_cents = None
 
         # Authoritative location_type when configured.
         svc_loc_type = (resolved_service.get("default_location_type") or "").strip() or None
@@ -498,14 +540,16 @@ def handle_create_appointment(
 
     start_iso = to_rfc3339(start_d, timezone)
     end_iso = to_rfc3339(end_d, timezone)
-    if bookable_hours is not None and not slot_within_bookable_hours(
+    if bookable_hours is not None and not appointment_fits_bookable_hours(
         start_iso,
+        duration_minutes,
         bookable_hours,
         closed_dates=closed_dates,
     ):
         logger.info(
-            "[CAL_BOOK] create_appointment error type=outside_hours start=%s",
+            "[CAL_BOOK] create_appointment error type=outside_hours start=%s duration_minutes=%s",
             start_iso,
+            duration_minutes,
         )
         return {
             "success": False,
@@ -860,6 +904,10 @@ def handle_create_appointment(
         "meeting_instructions": followup.get("meeting_instructions"),
         "owner_selected_platform": followup.get("owner_selected_platform"),
         "sms_followup": sms_followup,
+        "service_id": service_id,
+        "service_name": service_name,
+        "price_cents": price_cents,
+        "duration_minutes": duration_minutes,
     }
 
 

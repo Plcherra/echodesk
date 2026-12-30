@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import date, datetime
 
 from scheduling.bookable_hours import (
+    appointment_fits_bookable_hours,
     apply_bookable_window_to_range,
     day_window,
     default_bookable_hours,
@@ -85,6 +86,13 @@ def test_slot_within_bookable_hours():
     assert slot_within_bookable_hours("2026-04-13T11:00:00", hours) is True
     assert slot_within_bookable_hours("2026-04-13T18:00:00", hours) is False
     assert slot_within_bookable_hours("2026-04-12T11:00:00", hours) is False
+
+
+def test_appointment_must_finish_before_close():
+    hours = default_bookable_hours()
+    assert appointment_fits_bookable_hours("2026-04-13T16:00:00", 30, hours) is True
+    assert appointment_fits_bookable_hours("2026-04-13T16:00:00", 90, hours) is False
+    assert appointment_fits_bookable_hours("2026-04-13T15:30:00", 90, hours) is True
 
 
 def test_apply_exact_time_outside_hours_returns_day_window():

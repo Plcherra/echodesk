@@ -449,7 +449,13 @@ def template_from_tool_result(
             name_bit = f", {caller_name}" if caller_name else ""
             base = f"You're all set{name_bit} — {date_part} at {requested_time}."
             return f"{base} {sms_line}".strip() if sms_line else base
-        return booking_confirmation_reply(start=start or None, caller_name=caller_name, sms_line=sms_line)
+        return booking_confirmation_reply(
+            start=start or None,
+            caller_name=caller_name,
+            sms_line=sms_line,
+            service_name=(parsed.get("service_name") or vs.get("booked_service_name") or ""),
+            price_cents=parsed.get("price_cents") if parsed.get("price_cents") is not None else vs.get("booked_price_cents"),
+        )
     return None
 
 
@@ -464,7 +470,13 @@ def deterministic_post_booking_reply(user_text: str, voice_session: dict[str, An
     sms_line = truth_aware_sms_line(voice_session).strip()
     start = (voice_session.get("booked_start") or "").strip() or None
     caller_name = (voice_session.get("caller_name") or "").strip() or None
-    recap = booking_confirmation_reply(start=start, caller_name=caller_name, sms_line=sms_line)
+    recap = booking_confirmation_reply(
+        start=start,
+        caller_name=caller_name,
+        sms_line=sms_line,
+        service_name=voice_session.get("booked_service_name"),
+        price_cents=voice_session.get("booked_price_cents"),
+    )
     mark_booking_recap_spoken(voice_session)
     if recap != "You're all set.":
         return recap

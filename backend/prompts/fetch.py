@@ -137,19 +137,39 @@ def _build_from_supabase_sync(receptionist_id: str, supabase) -> ReceptionistPro
     rec_res = supabase.table("receptionists").select(
         "id, name, user_id, phone_number, calendar_id, payment_settings, website_content, "
         "extra_instructions, system_prompt, greeting, voice_id, voice_preset_key, assistant_identity, mode, "
-        "bookable_hours, voice_clone_id"
+        "bookable_hours, voice_clone_id, business_id"
     ).eq("id", receptionist_id).execute()
 
     if not rec_res.data or len(rec_res.data) == 0:
         return default
 
     rec = rec_res.data[0]
-    walk_in_policy = _optional_walk_in_policy(rec, receptionist_id, supabase)
     name = rec.get("name", "Receptionist")
     identity = (rec.get("assistant_identity") or "").strip() or name
     voice_preset_key = (rec.get("voice_preset_key") or "").strip() or None
     persona_key = infer_persona_key_from_voice_preset(voice_preset_key)
     is_business = (rec.get("mode") or "personal").strip().lower() == "business"
+
+    from business_profile import (
+        assistant_business_context,
+        format_assistant_business_context_block,
+        load_business_for_receptionist,
+    )
+
+    business_row = None
+    try:
+        business_row = load_business_for_receptionist(supabase, receptionist_id)
+    except Exception as err:
+        logger.warning("[receptionist config] business lookup failed receptionist_id=%s error=%s", receptionist_id, err)
+    business_ctx = assistant_business_context(business_row)
+    business_name = business_ctx.get("business_name")
+    # Prefer the business sentence from migration 052. Fall back to any
+    # receptionist-level value PR #19 already knows how to read.
+    walk_in_policy = business_ctx.get("walk_in_policy") or _optional_walk_in_policy(
+        rec, receptionist_id, supabase
+    )
+    business_ctx["walk_in_policy"] = walk_in_policy
+    service_required = bool(business_ctx.get("service_required"))
 
     # Precedence: system_prompt if set, else generated
     custom_prompt = (rec.get("system_prompt") or "").strip()
@@ -161,6 +181,7 @@ def _build_from_supabase_sync(receptionist_id: str, supabase) -> ReceptionistPro
             prompt += f"\n\n{format_bookable_hours_for_prompt(rec.get('bookable_hours'))}"
         if (rec.get("extra_instructions") or "").strip():
             prompt += f"\n\nAdditional instructions from the business:\n{rec['extra_instructions'].strip()}"
+        prompt += f"\n\n{format_assistant_business_context_block(business_ctx)}"
         if walk_in_policy:
             prompt += f"\n\nWalk-in policy: {walk_in_policy}"
     else:
@@ -191,12 +212,14 @@ def _build_from_supabase_sync(receptionist_id: str, supabase) -> ReceptionistPro
             promos=promos,
             reminder_rules=reminder_rules,
             payment_settings=rec.get("payment_settings"),
-            walk_in_policy=walk_in_policy,
             website_content=rec.get("website_content"),
             extra_instructions=rec.get("extra_instructions"),
             persona_key=persona_key,
             compact=True,
             bookable_hours=rec.get("bookable_hours"),
+            business_name=business_name,
+            walk_in_policy=walk_in_policy,
+            service_required=service_required,
         )
 
     # Precedence: greeting if set, else default with identity
@@ -205,7 +228,10 @@ def _build_from_supabase_sync(receptionist_id: str, supabase) -> ReceptionistPro
         greeting = custom_greeting
         greeting_source = "custom"
     else:
-        greeting = DEFAULT_GREETING
+        if business_name:
+            greeting = f"Hello, thanks for calling {business_name}. How can I help you today?"
+        else:
+            greeting = DEFAULT_GREETING
         greeting_source = "fallback"
 
     # Precedence: voice_id if set, else None (caller uses env default)

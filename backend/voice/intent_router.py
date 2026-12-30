@@ -31,6 +31,28 @@ class CalendarFastPathDecision:
     slot_fast: bool
 
 
+def _booking_args_for_selected_slot(
+    slot_iso: str,
+    offered_slots_state: dict[str, Any],
+) -> dict[str, Any]:
+    """Keep the service chosen earlier in the call when booking an offered slot."""
+    service_name = (offered_slots_state.get("selected_service_name") or "").strip()
+    duration = offered_slots_state.get("selected_service_duration") or 30
+    args: dict[str, Any] = {
+        "start_time": slot_iso,
+        "duration_minutes": duration,
+        "summary": "Appointment",
+    }
+    if service_name:
+        args["service_name"] = service_name
+        service_id = (offered_slots_state.get("selected_service_id") or "").strip()
+        if service_id:
+            args["service_id"] = service_id
+    else:
+        args["generic_appointment_requested"] = True
+    return args
+
+
 def resolve_calendar_fast_path(
     user_text: str,
     offered_slots_state: dict[str, Any],
@@ -65,12 +87,7 @@ def resolve_calendar_fast_path(
     if slot_pre_attempted and sr_pre and sr_pre.ok and sr_pre.slot_iso:
         slot_fast = True
         fast_tool_name = "create_appointment"
-        fast_tool_args = {
-            "start_time": sr_pre.slot_iso,
-            "duration_minutes": 30,
-            "summary": "Appointment",
-            "generic_appointment_requested": True,
-        }
+        fast_tool_args = _booking_args_for_selected_slot(sr_pre.slot_iso, offered_slots_state)
         fast_date = (offered_slots_state.get("last_date_text") or "").strip() or fast_date
         fast_time = None
         logger.info(
@@ -82,12 +99,7 @@ def resolve_calendar_fast_path(
         if sr2.ok and sr2.slot_iso:
             slot_fast = True
             fast_tool_name = "create_appointment"
-            fast_tool_args = {
-                "start_time": sr2.slot_iso,
-                "duration_minutes": 30,
-                "summary": "Appointment",
-                "generic_appointment_requested": True,
-            }
+            fast_tool_args = _booking_args_for_selected_slot(sr2.slot_iso, offered_slots_state)
             fast_date = (offered_slots_state.get("last_date_text") or "").strip() or fast_date
             fast_time = None
             logger.info(

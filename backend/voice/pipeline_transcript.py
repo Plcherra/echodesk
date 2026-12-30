@@ -576,6 +576,7 @@ _BUSINESS_INFO_PHRASES = (
     "prices",
     "pricing",
     "how much",
+    "how long",
     "hours",
     "address",
     "located",

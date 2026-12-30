@@ -348,7 +348,7 @@ def build_setup_summary(
 
     return {
         "business_id": business.get("id"),
-        "business_name": business.get("name"),
+        "business_name": ((business.get("name") or "").strip() or None),
         "is_default_business": is_default_business,
         "mode": business.get("mode"),
         "primary_receptionist_name": primary_receptionist_name,

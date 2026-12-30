@@ -277,3 +277,35 @@ def slot_within_bookable_hours(
     start_dt, end_dt = window
     naive = dt.replace(tzinfo=None) if dt.tzinfo else dt
     return start_dt <= naive < end_dt
+
+
+def appointment_fits_bookable_hours(
+    slot_iso: str,
+    duration_minutes: int,
+    bookable_hours: Any,
+    *,
+    closed_dates: set[date] | list[date] | None = None,
+) -> bool:
+    """True when the start is in hours and start+duration does not run past close."""
+    if not slot_within_bookable_hours(slot_iso, bookable_hours, closed_dates=closed_dates):
+        return False
+    try:
+        minutes = int(duration_minutes)
+    except (TypeError, ValueError):
+        minutes = 0
+    if minutes <= 0:
+        return True
+    try:
+        dt = datetime.fromisoformat(slot_iso.replace("Z", "+00:00"))
+    except (ValueError, TypeError):
+        return False
+    naive = dt.replace(tzinfo=None) if dt.tzinfo else dt
+    local_day = naive.date()
+    window = day_window(bookable_hours, local_day, closed_dates=closed_dates)
+    if window is None:
+        prev = local_day - timedelta(days=1)
+        window = day_window(bookable_hours, prev, closed_dates=closed_dates)
+        if window is None:
+            return False
+    _start_dt, end_dt = window
+    return naive + timedelta(minutes=minutes) <= end_dt

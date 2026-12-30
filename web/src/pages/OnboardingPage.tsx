@@ -1,8 +1,10 @@
 import { FormEvent, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { BusinessBookingFields } from "../components/BusinessBookingFields";
+import { ServicesEditor } from "../components/ServicesEditor";
 import { Banner, ErrorText } from "../components/ui";
 import { useData } from "../lib/data";
-import type { OnboardingStatus } from "../lib/types";
+import type { OnboardingStatus, WalkInPolicy } from "../lib/types";
 
 export function OnboardingPage() {
   const data = useData();
@@ -12,14 +14,31 @@ export function OnboardingPage() {
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [address, setAddress] = useState("");
+  const [walkInPolicy, setWalkInPolicy] = useState<WalkInPolicy>("");
+  const [walkInNote, setWalkInNote] = useState("");
+  const [serviceRequired, setServiceRequired] = useState(false);
+  const [defaultMinutes, setDefaultMinutes] = useState(30);
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (dirty || data.loading || !data.profile) return;
-    setName(data.profile.businessName);
-    setAddress(data.profile.businessAddress);
-  }, [data.loading, data.profile, dirty]);
+    if (dirty || data.loading) return;
+    data
+      .loadBusiness()
+      .then((business) => {
+        setName(business.businessName || data.profile?.businessName || "");
+        setAddress(business.businessAddress || data.profile?.businessAddress || "");
+        setWalkInPolicy(business.walkInPolicy);
+        setWalkInNote(business.walkInNote);
+        setServiceRequired(business.serviceRequired);
+        setDefaultMinutes(business.defaultAppointmentMinutes || 30);
+      })
+      .catch(() => {
+        if (!data.profile) return;
+        setName(data.profile.businessName);
+        setAddress(data.profile.businessAddress);
+      });
+  }, [data, dirty]);
 
   useEffect(() => {
     let active = true;
@@ -41,7 +60,14 @@ export function OnboardingPage() {
     setBusy(true);
     setError(null);
     try {
-      await data.saveBusiness(name.trim(), address.trim());
+      if (!name.trim()) throw new Error("Business name is required.");
+      if (!walkInPolicy) throw new Error("Choose whether you accept walk-ins.");
+      await data.saveBusiness(name.trim(), address.trim(), {
+        walkInPolicy,
+        walkInNote,
+        serviceRequired,
+        defaultAppointmentMinutes: defaultMinutes,
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save the business.");
     } finally {
@@ -64,6 +90,7 @@ export function OnboardingPage() {
     setBusy(true);
     setError(null);
     try {
+      if (!name.trim()) throw new Error("Add a business name before finishing setup.");
       await data.completeOnboarding();
       window.location.assign(`${prefix}/dashboard`);
     } catch (err) {
@@ -86,7 +113,8 @@ export function OnboardingPage() {
         <div>
           <h1>Set up EchoDesk</h1>
           <p className="lede">
-            Connect a calendar, choose a plan, and create the receptionist that answers your line.
+            Add your business name, connect a calendar, choose a plan, and create the receptionist
+            that answers your line.
           </p>
         </div>
       </header>
@@ -106,9 +134,10 @@ export function OnboardingPage() {
         <h2>Business</h2>
         {data.loading ? <p className="lede">Loading your business…</p> : null}
         <label className="field">
-          <span>Name</span>
+          <span>Business name</span>
           <input
             value={name}
+            required
             disabled={data.loading}
             onChange={(event) => {
               setDirty(true);
@@ -127,10 +156,34 @@ export function OnboardingPage() {
             }}
           />
         </label>
+        <BusinessBookingFields
+          walkInPolicy={walkInPolicy}
+          walkInNote={walkInNote}
+          serviceRequired={serviceRequired}
+          defaultAppointmentMinutes={defaultMinutes}
+          disabled={data.loading}
+          onWalkInPolicy={(value) => {
+            setDirty(true);
+            setWalkInPolicy(value);
+          }}
+          onWalkInNote={(value) => {
+            setDirty(true);
+            setWalkInNote(value);
+          }}
+          onServiceRequired={(value) => {
+            setDirty(true);
+            setServiceRequired(value);
+          }}
+          onDefaultAppointmentMinutes={(value) => {
+            setDirty(true);
+            setDefaultMinutes(value);
+          }}
+        />
         <button className="btn secondary" type="submit" disabled={busy || data.loading}>
           Save business
         </button>
       </form>
+      {status?.receptionistId ? <ServicesEditor receptionistId={status.receptionistId} /> : null}
       <section className="card stack">
         <h2>Next</h2>
         {!status?.hasCalendar ? (

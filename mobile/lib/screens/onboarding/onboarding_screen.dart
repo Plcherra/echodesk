@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../config/purchases.dart';
@@ -16,11 +17,14 @@ import '../../widgets/brand_lockup.dart';
 import '../../widgets/confirm_sign_out.dart';
 import '../../widgets/constrained_scaffold_body.dart';
 import '../../widgets/state_views.dart';
+import '../../widgets/walk_in_policy_fields.dart';
 
 enum _OnboardingPhase {
   welcome,
+  business,
   calendar,
   assistant,
+  services,
   testCall,
   ready,
 }
@@ -52,11 +56,27 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   bool _completing = false;
   bool _handledCalendarReturn = false;
   int _phaseAnimKey = 0;
+  bool _hasBusinessName = false;
+  bool _savingBusiness = false;
+  String? _walkInPolicy;
+  String? _receptionistId;
+  bool _servicesAcknowledged = false;
+  final _businessNameController = TextEditingController();
+  final _businessAddressController = TextEditingController();
+  final _walkInNoteController = TextEditingController();
 
   @override
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void dispose() {
+    _businessNameController.dispose();
+    _businessAddressController.dispose();
+    _walkInNoteController.dispose();
+    super.dispose();
   }
 
   @override
@@ -90,16 +110,22 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       if (!mounted) return;
       final hasCalendar = data['hasCalendar'] == true;
       final hasReceptionist = data['hasReceptionist'] == true;
+      final businessName = (data['businessName'] as String? ?? '').trim();
       setState(() {
         _hasCalendar = hasCalendar;
         _hasPhone = data['hasBusinessPhoneNumber'] == true;
         _isSubscribed = data['hasActiveSubscription'] == true;
         _subscriptionStatus = data['subscriptionStatus'] as String?;
         _hasReceptionist = hasReceptionist;
+        _receptionistId = data['receptionistId'] as String?;
+        _hasBusinessName = data['hasBusinessName'] == true || businessName.isNotEmpty;
+        if (businessName.isNotEmpty && _businessNameController.text.trim().isEmpty) {
+          _businessNameController.text = businessName;
+        }
         _testCallNumber = phone;
         _apiCurrentStep = data['currentStep'] as String?;
         // Resume mid-setup without forcing the welcome screen again.
-        if (hasCalendar || hasReceptionist) {
+        if (hasCalendar || hasReceptionist || businessName.isNotEmpty) {
           _welcomeSeen = true;
         }
         _loading = false;
@@ -127,6 +153,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   _OnboardingPhase get _phase {
     if (!_welcomeSeen) return _OnboardingPhase.welcome;
 
+    if (!_hasBusinessName || _apiCurrentStep == 'business_profile') {
+      return _OnboardingPhase.business;
+    }
+
     // Prefer live flags; API currentStep is a hint (subscribe/create map to assistant).
     if (!_hasCalendar || _apiCurrentStep == 'connect_calendar') {
       return _OnboardingPhase.calendar;
@@ -140,6 +170,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       } else {
         return _OnboardingPhase.assistant;
       }
+    }
+    if (_hasReceptionist && !_servicesAcknowledged) {
+      return _OnboardingPhase.services;
     }
     // Show test-call with the number before the celebration screen.
     if (!_testAcknowledged) {
@@ -155,14 +188,18 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     switch (_phase) {
       case _OnboardingPhase.welcome:
         return 0;
-      case _OnboardingPhase.calendar:
+      case _OnboardingPhase.business:
         return 0;
-      case _OnboardingPhase.assistant:
+      case _OnboardingPhase.calendar:
         return 1;
-      case _OnboardingPhase.testCall:
+      case _OnboardingPhase.assistant:
         return 2;
-      case _OnboardingPhase.ready:
+      case _OnboardingPhase.services:
         return 3;
+      case _OnboardingPhase.testCall:
+        return 4;
+      case _OnboardingPhase.ready:
+        return 5;
     }
   }
 
@@ -176,6 +213,55 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       return _TrialChip(isTrialing: _isTrialing);
     }
     return const _ActiveChip();
+  }
+
+  Future<void> _saveBusinessProfile() async {
+    final name = _businessNameController.text.trim();
+    if (name.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Business name is required')),
+      );
+      return;
+    }
+    if (_walkInPolicy == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Choose whether you accept walk-ins')),
+      );
+      return;
+    }
+    setState(() => _savingBusiness = true);
+    try {
+      final res = await ApiClient.patch(
+        '/api/mobile/settings/business',
+        body: {
+          'business_name': name,
+          'business_address': _businessAddressController.text.trim().isEmpty
+              ? null
+              : _businessAddressController.text.trim(),
+          'walk_in_policy': _walkInPolicy,
+          'walk_in_note': _walkInNoteController.text.trim().isEmpty
+              ? null
+              : _walkInNoteController.text.trim(),
+        },
+      );
+      final data = _parseJson(res.body);
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        throw Exception(data['error'] as String? ?? 'Could not save business details');
+      }
+      if (!mounted) return;
+      setState(() {
+        _hasBusinessName = true;
+        _phaseAnimKey++;
+      });
+      await _load();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString())),
+      );
+    } finally {
+      if (mounted) setState(() => _savingBusiness = false);
+    }
   }
 
   Future<void> _connectCalendar() async {
@@ -388,9 +474,19 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             _phaseAnimKey++;
           }),
         );
+      case _OnboardingPhase.business:
+        return _BusinessProfileBody(
+          nameController: _businessNameController,
+          addressController: _businessAddressController,
+          walkInNoteController: _walkInNoteController,
+          walkInPolicy: _walkInPolicy,
+          saving: _savingBusiness,
+          onWalkInChanged: (next) => setState(() => _walkInPolicy = next),
+          onSave: _saveBusinessProfile,
+        );
       case _OnboardingPhase.calendar:
         return _StepBody(
-          kicker: 'Step 1 of 4',
+          kicker: 'Step 2 of 6',
           headline: 'Connect Google Calendar',
           body:
               'EchoDesk checks real availability and books appointments on your calendar — no double-booking.',
@@ -404,7 +500,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         if (!_isSubscribed) {
           if (stripePurchasesEnabled) {
             return _StepBody(
-              kicker: 'Step 2 of 4',
+              kicker: 'Step 3 of 6',
               headline: 'Activate your plan to continue',
               body:
                   'Subscribe to create your AI receptionist. New plans include 14 days free and 50 minutes.',
@@ -417,7 +513,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           }
           if (applePurchasesEnabled) {
             return _StepBody(
-              kicker: 'Step 2 of 4',
+              kicker: 'Step 3 of 6',
               headline: 'Choose a plan to continue',
               body:
                   'Subscribe in the app to create your AI receptionist. Starter, Growth, and Business renew monthly through Apple.',
@@ -442,7 +538,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           );
         }
         return _StepBody(
-          kicker: 'Step 2 of 4',
+          kicker: 'Step 3 of 6',
           headline: 'Create your AI receptionist',
           body:
               'Name your assistant, pick a voice (optional: use your own), and get a US business number that answers and books for you.',
@@ -451,6 +547,14 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           onPrimary: _openCreateAssistant,
           secondaryLabel: 'Refresh status',
           onSecondary: _load,
+        );
+      case _OnboardingPhase.services:
+        return _ServicesOnboardingBody(
+          receptionistId: _receptionistId,
+          onContinue: () => setState(() {
+            _servicesAcknowledged = true;
+            _phaseAnimKey++;
+          }),
         );
       case _OnboardingPhase.testCall:
         return _TestCallBody(
@@ -541,7 +645,14 @@ class _StepRail extends StatelessWidget {
 
   final int activeIndex;
 
-  static const _labels = ['Calendar', 'Assistant', 'Test call', 'Ready'];
+    static const _labels = [
+      'Business',
+      'Calendar',
+      'Assistant',
+      'Services',
+      'Test call',
+      'Ready',
+    ];
 
   @override
   Widget build(BuildContext context) {
@@ -578,6 +689,270 @@ class _StepRail extends StatelessWidget {
           ),
           if (i < _labels.length - 1) const SizedBox(width: 8),
         ],
+      ],
+    );
+  }
+}
+
+class _ServicesOnboardingBody extends StatefulWidget {
+  const _ServicesOnboardingBody({
+    required this.receptionistId,
+    required this.onContinue,
+  });
+
+  final String? receptionistId;
+  final VoidCallback onContinue;
+
+  @override
+  State<_ServicesOnboardingBody> createState() => _ServicesOnboardingBodyState();
+}
+
+class _ServicesOnboardingBodyState extends State<_ServicesOnboardingBody> {
+  final _nameController = TextEditingController();
+  final _durationController = TextEditingController(text: '30');
+  final _priceController = TextEditingController();
+  List<Map<String, dynamic>> _services = [];
+  bool _loading = true;
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _durationController.dispose();
+    _priceController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    final receptionistId = widget.receptionistId;
+    if (receptionistId == null || receptionistId.isEmpty) {
+      setState(() {
+        _loading = false;
+        _error = 'Create your assistant first.';
+      });
+      return;
+    }
+    try {
+      final res = await Supabase.instance.client
+          .from('services')
+          .select('id, name, duration_minutes, price_cents')
+          .eq('receptionist_id', receptionistId)
+          .order('name');
+      if (!mounted) return;
+      setState(() {
+        _services = (res as List).cast<Map<String, dynamic>>();
+        _loading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = 'Could not load services.';
+      });
+    }
+  }
+
+  Future<void> _addService() async {
+    final receptionistId = widget.receptionistId;
+    final name = _nameController.text.trim();
+    final duration = int.tryParse(_durationController.text.trim()) ?? 0;
+    if (receptionistId == null || name.isEmpty || duration < 5) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Add a service name and how long it takes.')),
+      );
+      return;
+    }
+    final priceRaw = _priceController.text.trim();
+    final price = priceRaw.isEmpty ? 0 : ((double.tryParse(priceRaw) ?? 0) * 100).round();
+    setState(() => _saving = true);
+    try {
+      await Supabase.instance.client.from('services').insert({
+        'receptionist_id': receptionistId,
+        'name': name,
+        'duration_minutes': duration,
+        'price_cents': price > 0 ? price : 0,
+      });
+      _nameController.clear();
+      _priceController.clear();
+      _durationController.text = '30';
+      await _load();
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not save the service.')),
+      );
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      children: [
+        Text(
+          'Step 4 of 6',
+          style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                color: EchoDeskColors.brandTeal,
+                fontWeight: FontWeight.w700,
+              ),
+        ),
+        const SizedBox(height: EchoDeskSpacing.sm),
+        Text(
+          'Add your services',
+          style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.3,
+              ),
+        ),
+        const SizedBox(height: EchoDeskSpacing.md),
+        Text(
+          'Each service needs a name and how long it takes. Price is optional. You can skip this and add services later.',
+          style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                color: EchoDeskColors.muted,
+                height: 1.45,
+              ),
+        ),
+        const SizedBox(height: EchoDeskSpacing.lg),
+        if (_loading) const Center(child: CircularProgressIndicator()),
+        if (_error != null) Text(_error!),
+        ..._services.map((service) {
+          final price = service['price_cents'] as int? ?? 0;
+          final duration = service['duration_minutes'] ?? 0;
+          final priceBit = price > 0 ? ' · \$${(price / 100).toStringAsFixed(2)}' : '';
+          return ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(service['name']?.toString() ?? ''),
+            subtitle: Text('$duration min$priceBit'),
+          );
+        }),
+        TextField(
+          controller: _nameController,
+          decoration: const InputDecoration(labelText: 'Service name'),
+          textCapitalization: TextCapitalization.sentences,
+        ),
+        const SizedBox(height: EchoDeskSpacing.sm),
+        TextField(
+          controller: _durationController,
+          decoration: const InputDecoration(labelText: 'Time to do it (minutes)'),
+          keyboardType: TextInputType.number,
+        ),
+        const SizedBox(height: EchoDeskSpacing.sm),
+        TextField(
+          controller: _priceController,
+          decoration: const InputDecoration(labelText: 'Price (optional)'),
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        ),
+        const SizedBox(height: EchoDeskSpacing.md),
+        OutlinedButton(
+          onPressed: _saving ? null : _addService,
+          child: const Text('Add service'),
+        ),
+        const SizedBox(height: EchoDeskSpacing.md),
+        FilledButton(
+          onPressed: widget.onContinue,
+          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+          child: Text(_services.isEmpty ? 'Skip for now' : 'Continue'),
+        ),
+      ],
+    );
+  }
+}
+
+class _BusinessProfileBody extends StatelessWidget {
+  const _BusinessProfileBody({
+    required this.nameController,
+    required this.addressController,
+    required this.walkInNoteController,
+    required this.walkInPolicy,
+    required this.saving,
+    required this.onWalkInChanged,
+    required this.onSave,
+  });
+
+  final TextEditingController nameController;
+  final TextEditingController addressController;
+  final TextEditingController walkInNoteController;
+  final String? walkInPolicy;
+  final bool saving;
+  final ValueChanged<String> onWalkInChanged;
+  final VoidCallback onSave;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      children: [
+        Text(
+          'Step 1 of 6',
+          style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                color: EchoDeskColors.brandTeal,
+                fontWeight: FontWeight.w700,
+              ),
+        ),
+        const SizedBox(height: EchoDeskSpacing.sm),
+        Text(
+          'Tell us about your business',
+          style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.3,
+                height: 1.15,
+              ),
+        ),
+        const SizedBox(height: EchoDeskSpacing.md),
+        Text(
+          'Callers hear this name, and the assistant uses your walk-in policy when they ask.',
+          style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                color: EchoDeskColors.muted,
+                height: 1.45,
+              ),
+        ),
+        const SizedBox(height: EchoDeskSpacing.lg),
+        TextField(
+          controller: nameController,
+          textCapitalization: TextCapitalization.words,
+          decoration: const InputDecoration(
+            labelText: 'Business name',
+            hintText: 'Your business or practice name',
+          ),
+        ),
+        const SizedBox(height: EchoDeskSpacing.md),
+        TextField(
+          controller: addressController,
+          textCapitalization: TextCapitalization.words,
+          maxLines: 2,
+          decoration: const InputDecoration(
+            labelText: 'Business address (optional)',
+            hintText: 'Street, city, state, zip',
+          ),
+        ),
+        const SizedBox(height: EchoDeskSpacing.lg),
+        WalkInPolicyFields(
+          value: walkInPolicy,
+          noteController: walkInNoteController,
+          onChanged: onWalkInChanged,
+          enabled: !saving,
+        ),
+        const SizedBox(height: EchoDeskSpacing.xl),
+        FilledButton(
+          onPressed: saving ? null : onSave,
+          style: FilledButton.styleFrom(
+            minimumSize: const Size.fromHeight(52),
+          ),
+          child: saving
+              ? const SizedBox(
+                  height: 20,
+                  width: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Text('Save and continue'),
+        ),
       ],
     );
   }
@@ -629,7 +1004,7 @@ class _WelcomeBody extends StatelessWidget {
         ),
         const SizedBox(height: EchoDeskSpacing.sm),
         Text(
-          'Calendar → assistant → test call. About 5 minutes.',
+          'Business → calendar → assistant → test call. About 5 minutes.',
           style: Theme.of(context).textTheme.bodySmall?.copyWith(
                 color: EchoDeskColors.soft,
               ),
@@ -746,7 +1121,7 @@ class _TestCallBody extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          'Step 3 of 4',
+          'Step 5 of 6',
           style: Theme.of(context).textTheme.labelLarge?.copyWith(
                 color: EchoDeskColors.brandTeal,
                 fontWeight: FontWeight.w700,

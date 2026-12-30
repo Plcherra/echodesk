@@ -273,7 +273,7 @@ async def onboarding_status(request: Request):
         profile_row = (
             supabase.table("users")
             .select(
-                "id, email, calendar_id, phone, subscription_status, "
+                "id, email, calendar_id, phone, subscription_status, business_name, "
                 "billing_plan, billing_plan_metadata, onboarding_completed_at, active_business_id"
             )
             .eq("id", user["id"])
@@ -349,8 +349,12 @@ async def onboarding_status(request: Request):
         has_receptionist = bool(rec)
         has_business = bool(business_id)
         has_business_phone_number = bool(phone)
+        business_name = ((business or {}).get("name") or profile.get("business_name") or "").strip() or None
+        has_business_name = bool(business_name)
 
-        if not has_calendar:
+        if not has_business_name:
+            current_step = "business_profile"
+        elif not has_calendar:
             current_step = "connect_calendar"
         elif not has_active_subscription:
             current_step = "subscribe"
@@ -375,6 +379,8 @@ async def onboarding_status(request: Request):
             "hasCalendar": has_calendar,
             "calendarId": calendar_id,
             "hasBusiness": has_business,
+            "hasBusinessName": has_business_name,
+            "businessName": business_name,
             "businessCreated": business_created,
             "businessId": business_id,
             "hasReceptionist": has_receptionist,
@@ -399,7 +405,7 @@ def _compute_onboarding_completion_state(
     profile_row = (
         supabase.table("users")
         .select(
-            "id, email, calendar_id, phone, subscription_status, "
+            "id, email, calendar_id, phone, subscription_status, business_name, "
             "billing_plan, onboarding_completed_at, active_business_id"
         )
         .eq("id", user["id"])
@@ -412,10 +418,12 @@ def _compute_onboarding_completion_state(
     calendar_id = (profile.get("calendar_id") or "").strip()
     billing_state = get_billing_access_state(supabase, user["id"], profile=profile)
 
+    business = None
     try:
         business = resolve_target_business_for_new_receptionist(supabase, user["id"], None)
         business_id = str(business["id"]) if business and business.get("id") else None
     except Exception:
+        business = None
         business_id = None
 
     phone = None
@@ -448,6 +456,13 @@ def _compute_onboarding_completion_state(
     receptionist_id = (recs_res.data or [{}])[0].get("id") if recs_res.data else None
 
     missing: list[str] = []
+    business_name = ""
+    try:
+        business_name = ((business or {}).get("name") or profile.get("business_name") or "").strip()
+    except Exception:
+        business_name = (profile.get("business_name") or "").strip()
+    if not business_name:
+        missing.append("business_name")
     if not calendar_id:
         missing.append("calendar")
     if not billing_state["has_active_subscription"]:
