@@ -20,7 +20,7 @@ export function LegalLinks() {
 export function Brand({ to = "/dashboard" }: { to?: string }) {
   return (
     <Link className="brand" to={to}>
-      <span className="brand-mark" aria-hidden="true" />
+      <img className="brand-mark" src="/logo-mark.png" alt="" width={28} height={28} />
       EchoDesk
     </Link>
   );
