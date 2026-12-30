@@ -196,6 +196,14 @@ class _ApplePlansScreenState extends State<ApplePlansScreen> {
             ),
             const SizedBox(height: 8),
             const LegalLinks(),
+            const SizedBox(height: 8),
+            Text(
+              'Payment is charged to your Apple ID. Manage or cancel in App Store account settings.',
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: EchoDeskColors.muted,
+                  ),
+            ),
             ],
           ),
         ),

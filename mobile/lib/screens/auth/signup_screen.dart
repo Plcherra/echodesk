@@ -201,6 +201,15 @@ class _SignupScreenState extends State<SignupScreen> {
                       label: const Text('Continue with Google'),
                     ),
                   ],
+                  const SizedBox(height: 16),
+                  Text(
+                    'EchoDesk answers business calls with AI. Calls may be recorded and processed by Telnyx, Deepgram, xAI (Grok), and Google Cloud. Creating an account means you agree to the Terms of Use and Privacy Policy.',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                          height: 1.4,
+                        ),
+                    textAlign: TextAlign.center,
+                  ),
                   const SizedBox(height: 8),
                   const LegalLinks(),
                 ],

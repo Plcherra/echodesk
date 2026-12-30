@@ -12,14 +12,21 @@ Each subscription has a 2-week free introductory offer. The paywall shows "14 da
 
 How to review:
 
-1. Open the app and tap Create account. Confirm the email if asked, then sign in. Creating an account does not open a website checkout.
-2. An account with no active plan is shown the plans screen. Purchase any plan with the sandbox Apple ID attached to this review.
-3. The subscription is tied to that EchoDesk account. After it activates, the app continues to calendar setup and creating a receptionist.
+1. Preferred path: sign in with the demo account in App Review Information. That account already has an active plan, so the reviewer can use the dashboard, receptionists, call history, Help, Settings, and account deletion without buying.
+2. In-app purchase path: tap Create account, confirm email if asked, then sign in. An account with no active plan is shown the plans screen. Purchase any plan with the sandbox Apple ID attached to this review. Creating an account does not open a website checkout.
+3. The subscription is tied to that EchoDesk account. After it activates, the app continues to calendar setup and creating a receptionist. Creating a receptionist requires confirming that calls may be recorded and processed by Telnyx, Deepgram, xAI (Grok), and Google Cloud.
 4. Settings → Manage subscription opens the App Store subscription page. Restore Purchases is on the plans screen.
-5. An account that already has an active subscription, including one purchased outside the App Store, can sign in and use the app with no paywall.
+5. Settings → Delete account permanently deletes the EchoDesk account and stored call history. Apple subscriptions must still be canceled in App Store settings.
+6. An account that already has an active subscription, including one purchased outside the App Store, can sign in and use the app with no paywall.
 
 Included minutes on an Apple subscription are a hard cap. The app does not sell extra minutes and does not link to another payment method.
 
 A live phone call is not required to review subscriptions. The receptionist answers on a business number only after setup is finished.
 
+The app is iPhone-only. Google Sign-In is off in the store build. Sign in with email and password.
+
 Sandbox: use the sandbox tester created for this app. Do not use a production Apple ID.
+
+Support: Help in the app, https://echodesk.us, or echodesk2@gmail.com.
+Privacy: https://echodesk.us/privacy.html
+Terms of Use: https://echodesk.us/terms.html

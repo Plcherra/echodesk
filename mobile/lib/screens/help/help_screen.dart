@@ -27,7 +27,13 @@ class HelpScreen extends StatelessWidget {
       appBar: AppBar(
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
-          onPressed: () => context.pop(),
+          onPressed: () {
+            if (context.canPop()) {
+              context.pop();
+            } else {
+              context.go('/dashboard');
+            }
+          },
         ),
         title: const Text('Help'),
       ),
@@ -122,6 +128,13 @@ class HelpScreen extends StatelessWidget {
                 ),
               ),
             _HelpCard(
+              title: 'Calls, recording, and AI',
+              child: Text(
+                'When your receptionist answers, callers hear that the call may be recorded. EchoDesk then uses Telnyx for the phone call and recording, Deepgram to transcribe speech, xAI (Grok) to decide the reply, and Google Cloud Text-to-Speech to speak. You confirm this before creating a receptionist. Call history, recordings, and transcripts stay in your account until you delete them or delete the account.',
+                style: theme.textTheme.bodyMedium,
+              ),
+            ),
+            _HelpCard(
               title: 'Contact support',
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -140,6 +153,14 @@ class HelpScreen extends StatelessWidget {
                     ),
                     icon: const Icon(Icons.email_outlined),
                     label: Text(supportEmail),
+                  ),
+                  TextButton.icon(
+                    onPressed: () => launchUrl(
+                      Uri.parse('https://echodesk.us'),
+                      mode: LaunchMode.externalApplication,
+                    ),
+                    icon: const Icon(Icons.open_in_new),
+                    label: const Text('echodesk.us'),
                   ),
                 ],
               ),

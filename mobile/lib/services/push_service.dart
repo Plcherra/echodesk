@@ -116,8 +116,9 @@ class PushService {
 
       const androidSettings = AndroidInitializationSettings('@mipmap/ic_launcher');
       const iosSettings = DarwinInitializationSettings(
-        requestAlertPermission: true,
-        requestBadgePermission: true,
+        requestAlertPermission: false,
+        requestBadgePermission: false,
+        requestSoundPermission: false,
       );
       const initSettings = InitializationSettings(
         android: androidSettings,
@@ -147,12 +148,12 @@ class PushService {
                 AndroidFlutterLocalNotificationsPlugin>();
         await androidPlugin?.createNotificationChannel(callChannel);
         await androidPlugin?.createNotificationChannel(appointmentChannel);
-        // Android 13+: request POST_NOTIFICATIONS at runtime
-        await androidPlugin?.requestNotificationsPermission();
       }
 
-      await _requestPermission();
-      await _getToken();
+      if (Supabase.instance.client.auth.currentSession != null) {
+        await _requestPermission();
+        await _getToken();
+      }
       _setupListeners();
       _setupAuthListener();
       await _handleInitialMessage();
@@ -164,9 +165,13 @@ class PushService {
   }
 
   void _setupAuthListener() {
-    Supabase.instance.client.auth.onAuthStateChange.listen((data) {
-      if (data.session != null && _fcmToken != null) {
-        _registerTokenWithBackend(_fcmToken!);
+    Supabase.instance.client.auth.onAuthStateChange.listen((data) async {
+      if (data.session == null) return;
+      await _requestPermission();
+      if (_fcmToken == null) {
+        await _getToken();
+      } else {
+        await _registerTokenWithBackend(_fcmToken!);
       }
     });
   }
@@ -284,6 +289,12 @@ class PushService {
   }
 
   Future<void> _requestPermission() async {
+    if (Platform.isAndroid) {
+      final androidPlugin = _localNotifications
+          .resolvePlatformSpecificImplementation<
+              AndroidFlutterLocalNotificationsPlugin>();
+      await androidPlugin?.requestNotificationsPermission();
+    }
     final settings = await _firebaseMessaging.requestPermission(
       alert: true,
       badge: true,

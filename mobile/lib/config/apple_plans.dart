@@ -120,6 +120,7 @@ String appleRenewalDisclosure(String planName, String? price) {
       'The subscription renews automatically unless you cancel at least 24 hours before the end of the current period. '
       'Your account is charged for renewal within 24 hours before the period ends. '
       'You can manage or cancel the subscription in your App Store account settings. '
+      'If a 14-day free trial is offered, it converts to a paid monthly subscription unless you cancel at least 24 hours before the trial ends. '
       'Any unused portion of a free trial, if one is offered, is forfeited when you buy a subscription.';
 }
 

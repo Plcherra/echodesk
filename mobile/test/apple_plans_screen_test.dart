@@ -54,6 +54,7 @@ void main() {
       'com.echodesk.sub.business.monthly',
     ]);
     expect(appleRenewalDisclosure('Starter', null), contains('App Store'));
+    expect(appleRenewalDisclosure('Starter', null), contains('14-day free trial'));
     expect(appleRenewalDisclosure('Starter', null), isNot(contains('\$')));
   });
 
@@ -83,7 +84,7 @@ void main() {
     expect(text('Restore Purchases'), findsOneWidget);
     expect(text('Manage subscription'), findsOneWidget);
     expect(text('Privacy Policy'), findsOneWidget);
-    expect(text('Terms'), findsOneWidget);
+    expect(text('Terms of Use'), findsOneWidget);
     expect(text('14 days free, then US\$69.99/month'), findsWidgets);
     expect(find.textContaining('renews automatically', skipOffstage: false), findsWidgets);
     expect(find.textContaining('Apple ID', skipOffstage: false), findsWidgets);

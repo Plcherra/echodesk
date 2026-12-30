@@ -51,7 +51,7 @@ void main() {
 
     expect(find.text('Create account'), findsWidgets);
     expect(find.text('Privacy Policy'), findsOneWidget);
-    expect(find.text('Terms'), findsOneWidget);
+    expect(find.text('Terms of Use'), findsOneWidget);
   });
 
   testWidgets('captures store-safe welcome, inactive dashboard, and settings',

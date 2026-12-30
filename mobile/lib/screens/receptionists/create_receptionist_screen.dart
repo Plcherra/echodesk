@@ -1766,7 +1766,7 @@ class _CreateReceptionistScreenState extends State<CreateReceptionistScreen> {
         const SizedBox(height: 16),
         CheckboxListTile(
           title: const Text(
-            'I confirm that I have obtained all necessary consents for call recording and AI interaction in my jurisdiction.',
+            'I agree that EchoDesk may record and transcribe calls and share call audio and transcripts with Telnyx, Deepgram, xAI (Grok), and Google Cloud so the receptionist can answer. I confirm I will provide any caller notices required in my jurisdiction.',
           ),
           value: _formData.consent,
           onChanged: (v) => setState(() {
