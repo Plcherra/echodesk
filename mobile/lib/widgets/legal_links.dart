@@ -23,7 +23,7 @@ class LegalLinks extends StatelessWidget {
             onTap: () => openLegalUrl(privacyPolicyUrl),
           ),
           ListTile(
-            title: const Text('Terms'),
+            title: const Text('Terms of Use'),
             contentPadding: EdgeInsets.zero,
             trailing: const Icon(Icons.open_in_new, size: 18),
             onTap: () => openLegalUrl(termsUrl),
@@ -42,7 +42,7 @@ class LegalLinks extends StatelessWidget {
         ),
         TextButton(
           onPressed: () => openLegalUrl(termsUrl),
-          child: const Text('Terms'),
+          child: const Text('Terms of Use'),
         ),
       ],
     );
