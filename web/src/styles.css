@@ -69,7 +69,8 @@ h1, h2, h3, p { margin: 0; }
   width: 28px;
   height: 28px;
   border-radius: 8px;
-  background: linear-gradient(145deg, var(--brand), var(--brand-2));
+  display: block;
+  object-fit: cover;
 }
 
 .nav-links {
