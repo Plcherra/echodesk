@@ -66,7 +66,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             const SizedBox(height: 4),
             ListTile(
               title: const Text('Business name & address'),
-              subtitle: const Text('Update in app or dashboard'),
+              subtitle: const Text('Name, walk-ins, and booking questions'),
               contentPadding: const EdgeInsets.symmetric(horizontal: 0),
               trailing: const Icon(Icons.chevron_right, size: 20),
               onTap: () => context.push('/settings/business-edit'),

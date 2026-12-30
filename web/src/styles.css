@@ -141,6 +141,26 @@ h1, h2, h3, p { margin: 0; }
 .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .spread { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
 
+fieldset {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 12px;
+  margin: 0;
+}
+
+legend { font-weight: 700; padding: 0 4px; }
+
+.choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.choice input {
+  width: auto;
+  margin: 0;
+}
+
 .btn {
   display: inline-flex;
   align-items: center;

@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../services/api_client.dart';
 import '../../strings.dart';
 import '../../widgets/constrained_scaffold_body.dart';
+import '../../widgets/walk_in_policy_fields.dart';
 
 /// Screen to edit business name and address.
 /// Loads current values from Supabase, saves via API.
@@ -21,10 +22,14 @@ class _EditBusinessScreenState extends State<EditBusinessScreen> {
   final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
   final _addressController = TextEditingController();
+  final _walkInNoteController = TextEditingController();
 
   bool _loading = true;
   bool _saving = false;
   String? _loadError;
+  String? _walkInPolicy;
+  bool _serviceRequired = false;
+  final _defaultMinutesController = TextEditingController(text: '30');
 
   @override
   void initState() {
@@ -36,6 +41,8 @@ class _EditBusinessScreenState extends State<EditBusinessScreen> {
   void dispose() {
     _nameController.dispose();
     _addressController.dispose();
+    _walkInNoteController.dispose();
+    _defaultMinutesController.dispose();
     super.dispose();
   }
 
@@ -53,16 +60,31 @@ class _EditBusinessScreenState extends State<EditBusinessScreen> {
         });
         return;
       }
-      final raw = await Supabase.instance.client
-          .from('users')
-          .select('business_name, business_address')
-          .eq('id', user.id)
-          .maybeSingle();
-      final data = raw is Map<String, dynamic> ? raw : null;
+      final res = await ApiClient.get('/api/mobile/settings/business');
+      Map<String, dynamic> data = {};
+      if (res.statusCode >= 200 && res.statusCode < 300 && res.body.isNotEmpty) {
+        data = jsonDecode(res.body) as Map<String, dynamic>;
+      } else {
+        final raw = await Supabase.instance.client
+            .from('users')
+            .select('business_name, business_address')
+            .eq('id', user.id)
+            .maybeSingle();
+        data = raw is Map<String, dynamic> ? raw : <String, dynamic>{};
+      }
       if (mounted) {
-        _nameController.text = (data?['business_name'] as String? ?? '').trim();
+        _nameController.text = (data['business_name'] as String? ?? '').trim();
         _addressController.text =
-            (data?['business_address'] as String? ?? '').trim();
+            (data['business_address'] as String? ?? '').trim();
+        _walkInPolicy = (data['walk_in_policy'] as String?)?.trim();
+        if (_walkInPolicy != null && _walkInPolicy!.isEmpty) {
+          _walkInPolicy = null;
+        }
+        _walkInNoteController.text =
+            (data['walk_in_note'] as String? ?? '').trim();
+        _serviceRequired = data['service_required'] == true;
+        _defaultMinutesController.text =
+            ((data['default_appointment_minutes'] as num?)?.toInt() ?? 30).toString();
         setState(() {
           _loading = false;
         });
@@ -84,12 +106,17 @@ class _EditBusinessScreenState extends State<EditBusinessScreen> {
       final res = await ApiClient.patch(
         '/api/mobile/settings/business',
         body: {
-          'business_name': _nameController.text.trim().isEmpty
-              ? null
-              : _nameController.text.trim(),
+          'business_name': _nameController.text.trim(),
           'business_address': _addressController.text.trim().isEmpty
               ? null
               : _addressController.text.trim(),
+          'walk_in_policy': _walkInPolicy,
+          'walk_in_note': _walkInNoteController.text.trim().isEmpty
+              ? null
+              : _walkInNoteController.text.trim(),
+          'service_required': _serviceRequired,
+          'default_appointment_minutes':
+              int.tryParse(_defaultMinutesController.text.trim()) ?? 30,
         },
       );
       if (res.statusCode == 200) {
@@ -182,6 +209,12 @@ class _EditBusinessScreenState extends State<EditBusinessScreen> {
                   hintText: 'Your business or practice name',
                 ),
                 textCapitalization: TextCapitalization.words,
+                validator: (value) {
+                  if ((value ?? '').trim().isEmpty) {
+                    return 'Business name is required';
+                  }
+                  return null;
+                },
               ),
               const SizedBox(height: 16),
               TextFormField(
@@ -192,6 +225,31 @@ class _EditBusinessScreenState extends State<EditBusinessScreen> {
                 ),
                 maxLines: 2,
                 textCapitalization: TextCapitalization.words,
+              ),
+              const SizedBox(height: 24),
+              WalkInPolicyFields(
+                value: _walkInPolicy,
+                noteController: _walkInNoteController,
+                onChanged: (next) => setState(() => _walkInPolicy = next),
+              ),
+              const SizedBox(height: 8),
+              TextFormField(
+                controller: _defaultMinutesController,
+                decoration: const InputDecoration(
+                  labelText: 'Default appointment length (minutes)',
+                  hintText: 'Used when no service is selected',
+                ),
+                keyboardType: TextInputType.number,
+              ),
+              const SizedBox(height: 8),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Ask callers which service they need'),
+                subtitle: const Text(
+                  'When on, the assistant will not book until the caller picks a service.',
+                ),
+                value: _serviceRequired,
+                onChanged: (next) => setState(() => _serviceRequired = next),
               ),
               const SizedBox(height: 32),
               FilledButton(

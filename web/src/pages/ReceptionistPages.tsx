@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { ServicesEditor } from "../components/ServicesEditor";
 import { Banner, ErrorText } from "../components/ui";
 import { useData } from "../lib/data";
 import { formatPhone } from "../lib/format";
@@ -220,6 +221,7 @@ export function ReceptionistPage() {
           {busy ? "Saving…" : "Save settings"}
         </button>
       </section>
+      <ServicesEditor receptionistId={item.id} />
     </form>
   );
 }

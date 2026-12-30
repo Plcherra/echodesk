@@ -44,15 +44,24 @@ def build_receptionist_prompt(
     business_type: Optional[str] = None,
     compact: bool = False,
     bookable_hours: Optional[dict[str, Any]] = None,
+    business_name: Optional[str] = None,
+    walk_in_policy: Optional[str] = None,
+    service_required: bool = False,
 ) -> str:
     sections = []
     persona = get_persona(persona_key)
     effective_tone = (tone or persona.tone or "warm").lower()
+    spoken_name = (business_name or "").strip()
 
     # 1. Invariant identity and safety rules
     recording = "This call may be recorded for quality and training purposes. By continuing, the caller consents to recording. "
+    represent = (
+        f"You represent {spoken_name} on the phone."
+        if spoken_name
+        else "You represent this business on the phone."
+    )
     sections.append(
-        f"{recording}You are an AI receptionist named {name}. You represent this business on the phone. The business phone number is {phone_number}. "
+        f"{recording}You are an AI receptionist named {name}. {represent} The business phone number is {phone_number}. "
         "Never invent availability, prices, policies, services, or booking details. Never expose raw JSON, event IDs, tool metadata, payment links, or technical errors to the caller. "
         "If the caller asks a scheduling request and a business or policy question in the same turn "
         "(walk-ins, refunds, pricing, hours, address), answer both in one concise reply. "
@@ -117,14 +126,22 @@ def build_receptionist_prompt(
         svc_list = services[:COMPACT_SERVICES_LIMIT] if compact else services
         parts = []
         for s in svc_list:
-            price = f"${(s.get('price_cents') or 0) / 100:.2f}"
-            dur = f", {s.get('duration_minutes', 0)} min" if s.get("duration_minutes") else ""
+            from business_profile import service_duration_minutes, service_price_cents
+
+            price_cents = service_price_cents(s.get("price_cents"))
+            price = f"${price_cents / 100:.2f}" if price_cents is not None else "price not set"
+            duration = service_duration_minutes(s.get("duration_minutes"), fallback=0)
+            dur = f", {duration} min" if duration else ""
             desc = f" ({s.get('description')})" if s.get('description') and not compact else ""
             loc_req = " [requires location]" if s.get("requires_location") else ""
             loc_type = (s.get("default_location_type") or "").strip()
             loc_cfg = f" [location_type={loc_type}]" if loc_type else ""
             parts.append(f"{s.get('name', '')}: {price}{dur}{desc}{loc_req}{loc_cfg}")
-        sections.append(f"Services and pricing: {'; '.join(parts)}. Quote prices and duration when asked.")
+        sections.append(
+            f"Services: {'; '.join(parts)}. Quote a service price only when one is set. "
+            "Each booking is for exactly one service. If the caller names two services, ask which one to book. "
+            "Use the chosen service duration when checking availability."
+        )
         any_requires_location = any(s.get("requires_location") for s in svc_list)
         if any_requires_location:
             sections.append(
@@ -185,13 +202,19 @@ def build_receptionist_prompt(
 
     # 6. Service-before-availability (when services exist)
     if services:
-        sections.append(
-            "Service-first: If the caller names a configured service, use it immediately and pass service_name to tools. Do not ask for more specificity when the service matches. If they only say they want to book, ask what they want to book or whether it is a general appointment."
-        )
+        if service_required:
+            sections.append(
+                "Service-first: Service choice is required. If the caller names a configured service, use it immediately and pass service_name to tools. "
+                "If they only say they want to book, ask which service they need. Do not book a general appointment and do not pass generic_appointment_requested."
+            )
+        else:
+            sections.append(
+                "Service-first: If the caller names a configured service, use it immediately and pass service_name to tools. Do not ask for more specificity when the service matches. If they only say they want to book, ask what they want to book or whether it is a general appointment."
+            )
 
     # 7. Booking flow
     sections.append(
-        f"Booking flow: Collect service or generic appointment type, date/time or availability window, required location details, caller name, and optional phone. Always speak the resolved weekday and calendar date (for example Friday, January 1st); if the caller used a relative phrase like tomorrow or three days from now, you may repeat it only alongside that real date. If the resolved date is a major US holiday, mention it and ask if they still want it, but do not refuse the booking. Ask for the caller's name before booking if you do not already have it. Treat noon and likely mishearings such as 'a new' as 12 PM. Before creating or changing an appointment, briefly summarize the essential details and ask if that is right. After success, {persona.confirmation_style} Do not mention timezone unless the caller asks or ambiguity blocks booking."
+        f"Booking flow: Collect service or generic appointment type, date/time or availability window, required location details, caller name, and optional phone. Always speak the resolved weekday and calendar date (for example Friday, January 1st); if the caller used a relative phrase like tomorrow or three days from now, you may repeat it only alongside that real date. If the resolved date is a major US holiday, mention it and ask if they still want it, but do not refuse the booking. Ask for the caller's name before booking if you do not already have it. Treat noon and likely mishearings such as 'a new' as 12 PM. Before creating or changing an appointment, briefly summarize the essential details, including the service name and price when a service is selected, and ask if that is right. After success, {persona.confirmation_style} Include the service name and price in the confirmation when a service was booked. Do not mention timezone unless the caller asks or ambiguity blocks booking."
     )
 
     # 8. Post-booking (short confirmation only; no SMS content on call)
@@ -211,6 +234,18 @@ def build_receptionist_prompt(
             "After the booking attempt: if success=true, confirm with one short sentence. If success=false, explain the failure; if suggested_slots are provided, offer only those alternatives. Never invent times. "
             "For location: only ask if they say they need a location. If they do, ask whether it's a customer address, phone call, video meeting, or custom; then collect the address/details and pass location_type plus customer_address or location_text."
         )
+
+    from business_profile import format_assistant_business_context_block
+
+    sections.append(
+        format_assistant_business_context_block(
+            {
+                "business_name": spoken_name or None,
+                "walk_in_policy": (walk_in_policy or "").strip() or None,
+                "service_required": bool(service_required),
+            }
+        )
+    )
 
     if extra_instructions and extra_instructions.strip():
         sections.append(f"Additional instructions from the business:\n{extra_instructions.strip()}")

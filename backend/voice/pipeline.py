@@ -625,6 +625,8 @@ async def run_voice_pipeline(
                     reply = reply or booking_confirmation_reply(
                         start=vs_early.get("booked_start"),
                         caller_name=captured_name,
+                        service_name=vs_early.get("booked_service_name"),
+                        price_cents=vs_early.get("booked_price_cents"),
                     )
                 else:
                     reply = "Can I have your name for the appointment?"
@@ -802,9 +804,25 @@ async def run_voice_pipeline(
                 )
                 return
 
+            services = config.get("services") if isinstance(config.get("services"), list) else []
+            if not services and config.get("receptionist_id"):
+                try:
+                    sb = create_service_role_client()
+                    services = (
+                        sb.table("services")
+                        .select("id, name, duration_minutes, price_cents")
+                        .eq("receptionist_id", config.get("receptionist_id"))
+                        .execute()
+                        .data
+                        or []
+                    )
+                    config["services"] = services
+                except Exception:
+                    services = []
             deterministic = resolve_deterministic_turn(
                 user_text,
                 offered_slots_state=offered_slots_state,
+                services=services,
                 use_calendar=use_calendar,
                 slot_pre_attempted=slot_pre_attempted,
                 last_slot_resolution=last_slot_resolution,
@@ -966,6 +984,8 @@ async def run_voice_pipeline(
                     start=vs_after.get("booked_start"),
                     caller_name=vs_after.get("caller_name"),
                     sms_line=truth_aware_sms_line(vs_after).strip(),
+                    service_name=vs_after.get("booked_service_name"),
+                    price_cents=vs_after.get("booked_price_cents"),
                 )
                 vs_after["just_booked"] = False
             elif vs_after.get("awaiting_holiday_confirm"):

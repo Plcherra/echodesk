@@ -106,7 +106,7 @@ def _build_from_supabase_sync(receptionist_id: str, supabase) -> ReceptionistPro
     rec_res = supabase.table("receptionists").select(
         "id, name, user_id, phone_number, calendar_id, payment_settings, website_content, "
         "extra_instructions, system_prompt, greeting, voice_id, voice_preset_key, assistant_identity, mode, "
-        "bookable_hours, voice_clone_id"
+        "bookable_hours, voice_clone_id, business_id"
     ).eq("id", receptionist_id).execute()
 
     if not rec_res.data or len(rec_res.data) == 0:
@@ -119,6 +119,22 @@ def _build_from_supabase_sync(receptionist_id: str, supabase) -> ReceptionistPro
     persona_key = infer_persona_key_from_voice_preset(voice_preset_key)
     is_business = (rec.get("mode") or "personal").strip().lower() == "business"
 
+    from business_profile import (
+        assistant_business_context,
+        format_assistant_business_context_block,
+        load_business_for_receptionist,
+    )
+
+    business_row = None
+    try:
+        business_row = load_business_for_receptionist(supabase, receptionist_id)
+    except Exception as err:
+        logger.warning("[receptionist config] business lookup failed receptionist_id=%s error=%s", receptionist_id, err)
+    business_ctx = assistant_business_context(business_row)
+    business_name = business_ctx.get("business_name")
+    walk_in_policy = business_ctx.get("walk_in_policy")
+    service_required = bool(business_ctx.get("service_required"))
+
     # Precedence: system_prompt if set, else generated
     custom_prompt = (rec.get("system_prompt") or "").strip()
     if custom_prompt:
@@ -129,6 +145,7 @@ def _build_from_supabase_sync(receptionist_id: str, supabase) -> ReceptionistPro
             prompt += f"\n\n{format_bookable_hours_for_prompt(rec.get('bookable_hours'))}"
         if (rec.get("extra_instructions") or "").strip():
             prompt += f"\n\nAdditional instructions from the business:\n{rec['extra_instructions'].strip()}"
+        prompt += f"\n\n{format_assistant_business_context_block(business_ctx)}"
     else:
         services_res = supabase.table("services").select("name, description, price_cents, duration_minutes, category, requires_location, default_location_type").eq("receptionist_id", receptionist_id).execute()
         promos_res = supabase.table("promos").select("description, code, discount_type, discount_value").eq("receptionist_id", receptionist_id).execute()
@@ -162,6 +179,9 @@ def _build_from_supabase_sync(receptionist_id: str, supabase) -> ReceptionistPro
             persona_key=persona_key,
             compact=True,
             bookable_hours=rec.get("bookable_hours"),
+            business_name=business_name,
+            walk_in_policy=walk_in_policy,
+            service_required=service_required,
         )
 
     # Precedence: greeting if set, else default with identity
@@ -170,7 +190,10 @@ def _build_from_supabase_sync(receptionist_id: str, supabase) -> ReceptionistPro
         greeting = custom_greeting
         greeting_source = "custom"
     else:
-        greeting = DEFAULT_GREETING
+        if business_name:
+            greeting = f"Hello, thanks for calling {business_name}. How can I help you today?"
+        else:
+            greeting = DEFAULT_GREETING
         greeting_source = "fallback"
 
     # Precedence: voice_id if set, else None (caller uses env default)

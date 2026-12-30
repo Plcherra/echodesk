@@ -235,6 +235,8 @@ class _ServicesTabState extends State<_ServicesTab> {
   List<Map<String, dynamic>> _services = [];
   bool _loading = true;
   bool _showEditor = false;
+  bool _serviceRequired = false;
+  bool _savingServiceRequired = false;
   Map<String, dynamic>? _editingService;
   Key _formKey = const ValueKey('new-service');
 
@@ -245,6 +247,13 @@ class _ServicesTabState extends State<_ServicesTab> {
   }
 
   Future<void> _load() async {
+    try {
+      final settingsRes = await ApiClient.get('/api/mobile/settings/business');
+      if (settingsRes.statusCode >= 200 && settingsRes.statusCode < 300) {
+        final data = jsonDecode(settingsRes.body) as Map<String, dynamic>;
+        _serviceRequired = data['service_required'] == true;
+      }
+    } catch (_) {}
     final res = await Supabase.instance.client
         .from('services')
         .select(
@@ -334,6 +343,55 @@ class _ServicesTabState extends State<_ServicesTab> {
     return ListView(
       padding: const EdgeInsets.all(EchoDeskSpacing.lg),
       children: [
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Ask callers which service they need'),
+          subtitle: const Text(
+            'When on, the assistant asks which service and will not book without one.',
+          ),
+          value: _serviceRequired,
+          onChanged: _savingServiceRequired
+              ? null
+              : (next) async {
+                  setState(() {
+                    _serviceRequired = next;
+                    _savingServiceRequired = true;
+                  });
+                  try {
+                    final current = await ApiClient.get('/api/mobile/settings/business');
+                    final data = current.body.isNotEmpty
+                        ? jsonDecode(current.body) as Map<String, dynamic>
+                        : <String, dynamic>{};
+                    final name = (data['business_name'] as String? ?? '').trim();
+                    if (name.isEmpty) {
+                      throw Exception('Add a business name in Settings first.');
+                    }
+                    final save = await ApiClient.patch(
+                      '/api/mobile/settings/business',
+                      body: {
+                        'business_name': name,
+                        'business_address': data['business_address'],
+                        'walk_in_policy': data['walk_in_policy'],
+                        'walk_in_note': data['walk_in_note'],
+                        'service_required': next,
+                      },
+                    );
+                    if (save.statusCode < 200 || save.statusCode >= 300) {
+                      throw Exception('Could not save booking setting');
+                    }
+                  } catch (e) {
+                    if (mounted) {
+                      setState(() => _serviceRequired = !next);
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(e.toString())),
+                      );
+                    }
+                  } finally {
+                    if (mounted) setState(() => _savingServiceRequired = false);
+                  }
+                },
+        ),
+        const SizedBox(height: EchoDeskSpacing.md),
         if (!showForm) ...[
           Text(
             'Service menu with pricing, duration, and optional location.',
@@ -414,7 +472,14 @@ class _ServicesTabState extends State<_ServicesTab> {
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
-                                  '\$${(s['price_cents'] ?? 0) / 100} · ${s['duration_minutes'] ?? 0} min',
+                                  () {
+                                    final price = s['price_cents'] as int? ?? 0;
+                                    final duration = s['duration_minutes'] ?? 0;
+                                    if (price > 0) {
+                                      return '\$${(price / 100).toStringAsFixed(2)} · $duration min';
+                                    }
+                                    return '$duration min';
+                                  }(),
                                   style: Theme.of(context)
                                       .textTheme
                                       .bodySmall
@@ -754,7 +819,7 @@ class _InlineServiceFormState extends State<_InlineServiceForm> {
       children: [
         _settingsSection(
           title: 'Basics',
-          subtitle: 'Name, description, duration, and price.',
+          subtitle: 'Name, how long it takes, and an optional price.',
           children: [
             TextField(
               controller: _nameController,
@@ -774,7 +839,7 @@ class _InlineServiceFormState extends State<_InlineServiceForm> {
                 Expanded(
                   child: TextField(
                     controller: _durationController,
-                    decoration: _decoration('Duration (min)'),
+                    decoration: _decoration('Time to do it (min)'),
                     keyboardType: TextInputType.number,
                   ),
                 ),
@@ -782,7 +847,7 @@ class _InlineServiceFormState extends State<_InlineServiceForm> {
                 Expanded(
                   child: TextField(
                     controller: _priceController,
-                    decoration: _decoration(r'Price ($)'),
+                    decoration: _decoration(r'Price (optional)'),
                     keyboardType: const TextInputType.numberWithOptions(
                       decimal: true,
                     ),

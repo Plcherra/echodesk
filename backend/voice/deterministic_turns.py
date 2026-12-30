@@ -20,6 +20,7 @@ from voice.pipeline_transcript import (
     normalize_for_whitelist,
 )
 from voice.receptionist_booking import spoken_clock_time
+from voice.service_info import answer_service_info_question
 from voice.slot_selection import (
     SlotResolution,
     offered_slots_match_request_date,
@@ -67,6 +68,7 @@ def resolve_deterministic_turn(
     slot_pre_attempted: bool,
     last_slot_resolution: Optional[SlotResolution],
     last_assistant_text: str = "",
+    services: list[dict[str, Any]] | None = None,
 ) -> DeterministicTurnResult:
     """Return a deterministic reply/tool action for top known utterances."""
     norm = normalize_for_whitelist(user_text)
@@ -98,6 +100,14 @@ def resolve_deterministic_turn(
             handled=True,
             reply="Yes, I'm here. How can I help?",
             reason="presence_check",
+        )
+
+    service_reply = answer_service_info_question(user_text, services or [])
+    if service_reply:
+        return DeterministicTurnResult(
+            handled=True,
+            reply=service_reply,
+            reason="service_info",
         )
 
     if any(p in norm for p in ("repeat that", "say that again", "can you repeat", "what did you say")):
@@ -132,7 +142,14 @@ def resolve_deterministic_turn(
             return DeterministicTurnResult(
                 handled=True,
                 tool_name="check_availability",
-                tool_args={"date_text": f"{prior_date} at {time_hint}"},
+                tool_args={
+                    "date_text": f"{prior_date} at {time_hint}",
+                    **(
+                        {"service_name": offered_slots_state.get("selected_service_name")}
+                        if (offered_slots_state.get("selected_service_name") or "").strip()
+                        else {}
+                    ),
+                },
                 reason="availability_time_with_prior_date",
                 requested_date=prior_date,
                 requested_time=time_hint,

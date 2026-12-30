@@ -21,6 +21,8 @@ import {
   type CallSummary,
   type CreateReceptionistInput,
   type DashboardData,
+  type BusinessSettings,
+  type ServiceItem,
   type OnboardingStatus,
   type Profile,
   type Receptionist,
@@ -49,7 +51,20 @@ export type DataApi = {
   recordingUrl: (receptionistId: string, callId: string) => Promise<string>;
   onboarding: () => Promise<OnboardingStatus>;
   completeOnboarding: () => Promise<void>;
-  saveBusiness: (name: string, address: string) => Promise<void>;
+  loadBusiness: () => Promise<BusinessSettings>;
+  saveBusiness: (
+    name: string,
+    address: string,
+    extras?: Partial<
+      Pick<BusinessSettings, "walkInPolicy" | "walkInNote" | "serviceRequired" | "defaultAppointmentMinutes">
+    >,
+  ) => Promise<void>;
+  listServices: (receptionistId: string) => Promise<ServiceItem[]>;
+  saveService: (
+    receptionistId: string,
+    service: { id?: string; name: string; durationMinutes: number; priceCents: number | null },
+  ) => Promise<void>;
+  deleteService: (receptionistId: string, serviceId: string) => Promise<void>;
   startCheckout: (planId: string) => Promise<string>;
   openBillingPortal: () => Promise<string>;
   calendarConnectUrl: () => Promise<string>;
@@ -377,8 +392,10 @@ export function LiveDataProvider({ children }: { children: ReactNode }) {
           hasCalendar: Boolean(result.hasCalendar),
           hasReceptionist: Boolean(result.hasReceptionist),
           hasBusinessPhoneNumber: Boolean(result.hasBusinessPhoneNumber),
+          hasBusinessName: Boolean(result.hasBusinessName) || Boolean(str(result.businessName)),
+          businessName: str(result.businessName) || null,
           phoneNumber: str(result.phoneNumber) || null,
-          currentStep: str(result.currentStep) || "connect_calendar",
+          currentStep: str(result.currentStep) || "business_profile",
           receptionistId: str(result.receptionistId) || null,
           onboardingCompletedAt: str(result.onboardingCompletedAt) || null,
         };
@@ -388,14 +405,92 @@ export function LiveDataProvider({ children }: { children: ReactNode }) {
         await api("/api/mobile/onboarding/complete", { method: "POST", body: {}, token });
         await refreshProfile();
       },
-      async saveBusiness(name, address) {
+      async loadBusiness() {
         const token = await accessToken();
+        const result = await api<Record<string, unknown>>("/api/mobile/settings/business", { token });
+        const policy = str(result.walk_in_policy);
+        return {
+          businessName: str(result.business_name),
+          businessAddress: str(result.business_address),
+          walkInPolicy: policy === "yes" || policy === "no" || policy === "sometimes" ? policy : "",
+          walkInNote: str(result.walk_in_note),
+          serviceRequired: Boolean(result.service_required),
+          defaultAppointmentMinutes:
+            typeof result.default_appointment_minutes === "number"
+              ? result.default_appointment_minutes
+              : 30,
+        };
+      },
+      async saveBusiness(name, address, extras) {
+        const token = await accessToken();
+        if (!name.trim()) throw new Error("Business name is required.");
+        const body: Record<string, unknown> = {
+          business_name: name.trim(),
+          business_address: address,
+        };
+        if (extras && "walkInPolicy" in extras) body.walk_in_policy = extras.walkInPolicy || null;
+        if (extras && "walkInNote" in extras) body.walk_in_note = extras.walkInNote || null;
+        if (extras && "serviceRequired" in extras) body.service_required = Boolean(extras.serviceRequired);
+        if (extras && "defaultAppointmentMinutes" in extras) {
+          body.default_appointment_minutes = extras.defaultAppointmentMinutes;
+        }
         await api("/api/mobile/settings/business", {
           method: "PATCH",
           token,
-          body: { business_name: name, business_address: address },
+          body,
         });
         await refreshProfile();
+      },
+      async listServices(receptionistId) {
+        const client = requireSupabase();
+        const { data, error: readError } = await client
+          .from("services")
+          .select("id, name, duration_minutes, price_cents")
+          .eq("receptionist_id", receptionistId)
+          .order("name");
+        if (readError) throw readError;
+        return (data ?? []).map((row) => {
+          const item = asRecord(row);
+          const price = typeof item.price_cents === "number" ? item.price_cents : null;
+          return {
+            id: str(item.id),
+            name: str(item.name),
+            durationMinutes: typeof item.duration_minutes === "number" ? item.duration_minutes : 0,
+            priceCents: price && price > 0 ? price : null,
+          };
+        });
+      },
+      async saveService(receptionistId, service) {
+        const client = requireSupabase();
+        const payload = {
+          name: service.name.trim(),
+          duration_minutes: service.durationMinutes,
+          price_cents: service.priceCents && service.priceCents > 0 ? service.priceCents : 0,
+        };
+        if (!payload.name) throw new Error("Service name is required.");
+        if (service.id) {
+          const { error: updateError } = await client
+            .from("services")
+            .update(payload)
+            .eq("id", service.id)
+            .eq("receptionist_id", receptionistId);
+          if (updateError) throw updateError;
+          return;
+        }
+        const { error: insertError } = await client.from("services").insert({
+          ...payload,
+          receptionist_id: receptionistId,
+        });
+        if (insertError) throw insertError;
+      },
+      async deleteService(receptionistId, serviceId) {
+        const client = requireSupabase();
+        const { error: deleteError } = await client
+          .from("services")
+          .delete()
+          .eq("id", serviceId)
+          .eq("receptionist_id", receptionistId);
+        if (deleteError) throw deleteError;
       },
       async startCheckout(planId) {
         const token = await accessToken();
@@ -554,6 +649,8 @@ export function DemoDataProvider({ children }: { children: ReactNode }) {
           hasCalendar: Boolean(profile.calendarId),
           hasReceptionist: receptionists.length > 0,
           hasBusinessPhoneNumber: receptionists.some((item) => item.phoneNumber),
+          hasBusinessName: Boolean(profile.businessName.trim()),
+          businessName: profile.businessName || null,
           phoneNumber: receptionists[0]?.phoneNumber ?? null,
           currentStep: "done",
           receptionistId: receptionists[0]?.id ?? null,
@@ -566,13 +663,33 @@ export function DemoDataProvider({ children }: { children: ReactNode }) {
           onboardingCompletedAt: new Date().toISOString(),
         }));
       },
+      async loadBusiness() {
+        return {
+          businessName: profile.businessName,
+          businessAddress: profile.businessAddress,
+          walkInPolicy: "no",
+          walkInNote: "",
+          serviceRequired: false,
+          defaultAppointmentMinutes: 30,
+        };
+      },
       async saveBusiness(name, address) {
+        if (!name.trim()) throw new Error("Business name is required.");
         setProfile((current) => ({
           ...current,
           businessName: name,
           businessAddress: address,
         }));
       },
+      async listServices() {
+        return [
+          { id: "svc-standard", name: "Standard visit", durationMinutes: 30, priceCents: 4000 },
+          { id: "svc-extended", name: "Extended visit", durationMinutes: 90, priceCents: 12000 },
+          { id: "svc-consult", name: "Short consult", durationMinutes: 15, priceCents: null },
+        ];
+      },
+      async saveService() {},
+      async deleteService() {},
       async startCheckout() {
         throw new Error("Checkout is disabled in the sample preview.");
       },
