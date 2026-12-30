@@ -256,6 +256,7 @@ def make_calendar_tool_exec(
                         if slot_dt is not None:
                             offered_slots_state["resolved_date"] = slot_dt.date().isoformat()
                             offered_slots_state["spoken_date"] = spoken_weekday_date(slot_dt)
+                        offered_slots_state["last_availability_result"] = result
                 except (json.JSONDecodeError, TypeError):
                     pass
             if name == "create_appointment" and result:

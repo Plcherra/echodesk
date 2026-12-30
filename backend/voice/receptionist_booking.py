@@ -22,11 +22,34 @@ _NAME_STOPWORDS = frozenset({
     "thanks", "thank", "you", "hi", "hello", "hey", "book", "booking",
     "appointment", "that", "this", "it", "works", "good", "fine", "great",
     "noon", "midnight", "today", "tomorrow", "morning", "afternoon", "evening",
+    "calling", "looking", "trying", "wondering", "checking", "interested",
+    "just", "here", "a", "an", "the", "not", "to", "for", "with", "from",
+    "about", "need", "want", "wanted", "gonna", "going", "hoping", "available",
+    "availability", "schedule", "scheduling", "reschedule", "cancel",
 })
 
-_EXPLICIT_NAME_RE = re.compile(
-    r"\b(?:my name is|this is|i am|i'm|it's|it is|name's|name is)\s+"
+_NAME_TOKEN_RE = re.compile(r"^[A-Za-z][A-Za-z'\-]*$")
+_GERUND_RE = re.compile(r"^[A-Za-z]+ing$", re.IGNORECASE)
+
+_MY_NAME_RE = re.compile(
+    r"\b(?:my name is|name's|name is)\s+"
     r"([A-Za-z][A-Za-z'\-]+(?:\s+[A-Za-z][A-Za-z'\-]+)?)",
+    re.IGNORECASE,
+)
+_THIS_IS_NAME_RE = re.compile(
+    r"\bthis is\s+"
+    r"([A-Za-z][A-Za-z'\-]+(?:\s+(?!speaking\b|calling\b)[A-Za-z][A-Za-z'\-]+)?)"
+    r"(?:\s+(?:speaking|calling))?\b",
+    re.IGNORECASE,
+)
+_AWAITING_SELF_ID_RE = re.compile(
+    r"\b(?:i am|i'm|it's|it is)\s+"
+    r"([A-Za-z][A-Za-z'\-]+(?:\s+[A-Za-z][A-Za-z'\-]+)?)",
+    re.IGNORECASE,
+)
+_ASKED_FOR_NAME_RE = re.compile(
+    r"\b(?:your name|what(?:'s| is) your name|may i have your name|"
+    r"can i have your name|who(?:'s| is) this for)\b",
     re.IGNORECASE,
 )
 
@@ -165,6 +188,51 @@ def holiday_mention(value: datetime | date | str | None) -> str:
     return f"That's {name} — still want it?"
 
 
+def spoken_slot_list(slots: list[str] | None) -> str:
+    """Speak up to three clock times, e.g. '8 AM, 9 AM, or 10 AM'."""
+    spoken: list[str] = []
+    for slot in (slots or [])[:3]:
+        clock = spoken_clock_time(slot)
+        if clock:
+            spoken.append(clock)
+    if not spoken:
+        return ""
+    if len(spoken) == 1:
+        return spoken[0]
+    if len(spoken) == 2:
+        return f"{spoken[0]} or {spoken[1]}"
+    return f"{spoken[0]}, {spoken[1]}, or {spoken[2]}"
+
+
+def first_availability_offer_reply(
+    *,
+    slots: list[str],
+    suggested_slots: list[str] | None = None,
+    periods: list[str] | None = None,
+) -> str:
+    """Natural first availability offer with weekday, date, and holiday if any."""
+    day = spoken_weekday_date(first_slot_datetime(slots) or first_slot_datetime(suggested_slots))
+    times = spoken_slot_list(suggested_slots or slots)
+    holiday = us_holiday_name(first_slot_datetime(slots) or first_slot_datetime(suggested_slots))
+    period_set = {p.lower() for p in (periods or []) if isinstance(p, str)}
+    if holiday and day:
+        if {"morning", "afternoon"}.issubset(period_set) or len(period_set) >= 2:
+            openings = "morning and afternoon openings"
+        elif len(period_set) == 1:
+            openings = f"{next(iter(period_set))} openings"
+        else:
+            openings = "openings"
+        time_bit = f": {times}" if times else ""
+        return f"{day} is {holiday} — I have {openings}{time_bit}. Which works?"
+    if day and times:
+        return f"On {day} I have {times}. Which works?"
+    if day:
+        return f"On {day} I have some openings. Which time works?"
+    if times:
+        return f"I have {times}. Which works?"
+    return "What time works for you?"
+
+
 def is_relative_date_phrase(text: str | None) -> bool:
     raw = " ".join((text or "").split())
     if not raw:
@@ -197,16 +265,35 @@ def rewrite_relative_dates_in_reply(text: str, slots: list[str] | None) -> str:
     return spoken
 
 
+def assistant_asked_for_name(text: str | None) -> bool:
+    return bool(_ASKED_FOR_NAME_RE.search(text or ""))
+
+
 def extract_caller_name(text: str, *, awaiting_name: bool = False) -> Optional[str]:
     raw = " ".join((text or "").split()).strip(" .,!?")
     if not raw:
         return None
-    explicit = _EXPLICIT_NAME_RE.search(raw)
-    if explicit:
-        return _clean_person_name(explicit.group(1))
-    if not awaiting_name:
-        return None
-    return _clean_person_name(raw)
+    my_name = _MY_NAME_RE.search(raw)
+    if my_name:
+        return _clean_person_name(my_name.group(1))
+    this_is = _THIS_IS_NAME_RE.search(raw)
+    if this_is:
+        return _clean_person_name(this_is.group(1))
+    if awaiting_name:
+        self_id = _AWAITING_SELF_ID_RE.search(raw)
+        if self_id:
+            named = _clean_person_name(self_id.group(1))
+            if named:
+                return named
+        return _clean_person_name(raw)
+    # Opening / mid-call: do not infer from "I'm calling to..." or similar.
+    return None
+
+
+def _title_name_token(token: str) -> str:
+    if token.lower() == "qa":
+        return "QA"
+    return token[:1].upper() + token[1:].lower()
 
 
 def _clean_person_name(value: str) -> Optional[str]:
@@ -216,9 +303,14 @@ def _clean_person_name(value: str) -> Optional[str]:
     cleaned: list[str] = []
     for word in words:
         token = re.sub(r"[^A-Za-z'\-]", "", word)
-        if not token or token.lower() in _NAME_STOPWORDS:
+        if not token or not _NAME_TOKEN_RE.match(token):
             return None
-        cleaned.append(token[:1].upper() + token[1:])
+        lower = token.lower()
+        if lower in _NAME_STOPWORDS:
+            return None
+        if _GERUND_RE.match(token) and lower not in {"qing"}:
+            return None
+        cleaned.append(_title_name_token(token))
     if not cleaned:
         return None
     return " ".join(cleaned)

@@ -45,10 +45,15 @@ from voice.pipeline_templates import (
 )
 from voice.receptionist_booking import (
     booking_confirmation_reply,
+    assistant_asked_for_name,
     extract_caller_name,
+    first_availability_offer_reply,
+    first_slot_datetime,
     is_affirmative_reply,
     is_declining_reply,
     rewrite_relative_dates_in_reply,
+    spoken_weekday_date,
+    us_holiday_name,
 )
 from supabase_client import create_service_role_client
 from voice.pipeline_transcript import (
@@ -540,12 +545,18 @@ async def run_voice_pipeline(
                 and config.get("voice_server_api_key")
                 and config.get("voice_server_base_url")
             )
+            awaiting_name = bool(vs_early.get("awaiting_caller_name")) or assistant_asked_for_name(
+                _last_assistant_text(history)
+            )
             captured_name = extract_caller_name(
                 user_text or "",
-                awaiting_name=bool(vs_early.get("awaiting_caller_name")),
+                awaiting_name=awaiting_name,
             )
             if captured_name:
+                # A direct answer after the name question always overrides an earlier guess.
                 vs_early["caller_name"] = captured_name
+                if awaiting_name:
+                    vs_early["awaiting_caller_name"] = True
 
             if user_text and vs_early.get("awaiting_holiday_confirm"):
                 history.append({"role": "user", "content": user_text})
@@ -976,7 +987,30 @@ async def run_voice_pipeline(
             elif vs_after.get("awaiting_caller_name"):
                 response = "Can I have your name for the appointment?"
             else:
-                response = rewrite_relative_dates_in_reply(response, offered if isinstance(offered, list) else [])
+                offered_list = offered if isinstance(offered, list) else []
+                response = rewrite_relative_dates_in_reply(response, offered_list)
+                looks_like_offer = any(
+                    cue in (response or "").lower()
+                    for cue in ("available", "opening", "suggested", "which works", "i have")
+                )
+                if offered_list and looks_like_offer and not asks_business_info_question(user_text or ""):
+                    periods = offered_slots_state.get("summary_periods") or []
+                    suggested = offered_slots_state.get("suggested_slots") or offered_list
+                    spoken_day = ""
+                    slot_dt = first_slot_datetime(offered_list)
+                    if slot_dt is not None:
+                        spoken_day = spoken_weekday_date(slot_dt)
+                    holiday = us_holiday_name(slot_dt) if slot_dt is not None else None
+                    missing_weekday = bool(spoken_day) and spoken_day.lower() not in (response or "").lower()
+                    missing_holiday = bool(holiday) and holiday.lower() not in (response or "").lower()
+                    if missing_weekday or missing_holiday:
+                        response = first_availability_offer_reply(
+                            slots=offered_list,
+                            suggested_slots=suggested if isinstance(suggested, list) else offered_list,
+                            periods=periods if isinstance(periods, list) else [],
+                        )
+                    if holiday:
+                        vs_after["holiday_mentioned"] = True
             history.append({"role": "assistant", "content": response})
             _record_spoken("assistant", response)
             if use_calendar and offered_slots_state:
